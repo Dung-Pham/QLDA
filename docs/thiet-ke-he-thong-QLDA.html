@@ -1,0 +1,3577 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Thiết kế Hệ thống Quản lý Dự án Công nghệ (QLDA)</title>
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --surface: #ffffff;
+      --surface-2: #f1f5f9;
+      --border: #e2e8f0;
+      --text: #0f172a;
+      --muted: #475569;
+      --subtle: #64748b;
+      --primary: #2563eb;
+      --primary-dark: #1d4ed8;
+      --primary-soft: #eff6ff;
+      --success: #059669;
+      --success-soft: #ecfdf5;
+      --warning: #d97706;
+      --warning-soft: #fffbeb;
+      --danger: #dc2626;
+      --danger-soft: #fef2f2;
+      --purple: #7c3aed;
+      --purple-soft: #f5f3ff;
+      --sidebar: #0f172a;
+      --sidebar-hover: #1e293b;
+      --radius: 12px;
+      --shadow: 0 1px 3px rgba(15, 23, 42, 0.08), 0 1px 2px rgba(15, 23, 42, 0.04);
+      --shadow-lg: 0 10px 25px -5px rgba(15, 23, 42, 0.08), 0 8px 10px -6px rgba(15, 23, 42, 0.04);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+    }
+
+    /* Top Nav */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      background: rgba(255, 255, 255, 0.92);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--border);
+      padding: 0 24px;
+      height: 64px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      font-size: 16px;
+      color: var(--text);
+    }
+    .brand-badge {
+      width: 34px;
+      height: 34px;
+      border-radius: 9px;
+      background: linear-gradient(135deg, #2563eb, #4f46e5);
+      color: #fff;
+      display: grid;
+      place-items: center;
+      font-weight: 800;
+      font-size: 14px;
+    }
+    .nav-links {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .nav-link {
+      text-decoration: none;
+      color: var(--muted);
+      font-size: 13.5px;
+      font-weight: 500;
+      padding: 7px 12px;
+      border-radius: 8px;
+      transition: all 0.15s;
+    }
+    .nav-link:hover { background: var(--surface-2); color: var(--text); }
+    .nav-link.cta {
+      background: var(--primary);
+      color: #fff;
+    }
+    .nav-link.cta:hover { background: var(--primary-dark); }
+
+    /* Container & Sections */
+    .container {
+      max-width: 1240px;
+      margin: 0 auto;
+      padding: 36px 24px 80px;
+    }
+    section {
+      margin-bottom: 64px;
+      scroll-margin-top: 84px;
+    }
+    .section-tag {
+      display: inline-block;
+      font-size: 12px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--primary);
+      background: var(--primary-soft);
+      padding: 4px 10px;
+      border-radius: 999px;
+      margin-bottom: 10px;
+    }
+    .section-title {
+      font-size: 28px;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      margin-bottom: 8px;
+    }
+    .section-desc {
+      color: var(--muted);
+      font-size: 15.5px;
+      max-width: 780px;
+      margin-bottom: 28px;
+    }
+
+    /* Hero */
+    .hero {
+      background: linear-gradient(135deg, #0f172a 0%, #1e293b 55%, #1e3a8a 100%);
+      color: #fff;
+      border-radius: 20px;
+      padding: 48px 44px;
+      margin-bottom: 56px;
+      box-shadow: var(--shadow-lg);
+      position: relative;
+      overflow: hidden;
+    }
+    .hero-grid {
+      display: grid;
+      grid-template-columns: 1.35fr 1fr;
+      gap: 36px;
+      align-items: center;
+    }
+    .hero-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      background: rgba(255,255,255,0.12);
+      border: 1px solid rgba(255,255,255,0.18);
+      padding: 5px 12px;
+      border-radius: 999px;
+      font-size: 12.5px;
+      font-weight: 600;
+      margin-bottom: 16px;
+    }
+    .hero h1 {
+      font-size: 36px;
+      line-height: 1.2;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      margin-bottom: 16px;
+    }
+    .hero p {
+      color: #cbd5e1;
+      font-size: 16px;
+      margin-bottom: 24px;
+    }
+    .hero-actions {
+      display: flex;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 18px;
+      border-radius: 9px;
+      font-size: 14px;
+      font-weight: 600;
+      text-decoration: none;
+      border: none;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .btn-primary { background: #3b82f6; color: #fff; }
+    .btn-primary:hover { background: #2563eb; }
+    .btn-ghost { background: rgba(255,255,255,0.12); color: #fff; border: 1px solid rgba(255,255,255,0.2); }
+    .btn-ghost:hover { background: rgba(255,255,255,0.2); }
+    .btn-sm { padding: 6px 12px; font-size: 12.5px; border-radius: 7px; }
+    .btn-outline { background: #fff; color: var(--text); border: 1px solid var(--border); }
+    .btn-outline:hover { background: var(--surface-2); }
+    .btn-success { background: var(--success); color: #fff; }
+    .btn-warning { background: var(--warning); color: #fff; }
+
+    .hero-cards {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+    .hero-stat {
+      background: rgba(255,255,255,0.08);
+      border: 1px solid rgba(255,255,255,0.14);
+      border-radius: 12px;
+      padding: 16px;
+    }
+    .hero-stat .num { font-size: 24px; font-weight: 800; color: #93c5fd; }
+    .hero-stat .lbl { font-size: 13px; color: #e2e8f0; margin-top: 4px; }
+
+    /* Cards & Grids */
+    .grid-2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 20px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; }
+    .grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 22px;
+      box-shadow: var(--shadow);
+    }
+    .card h3 { font-size: 16px; font-weight: 700; margin-bottom: 8px; }
+    .card p { font-size: 14px; color: var(--muted); }
+
+    /* Problem -> Solution Table */
+    .ps-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 16px;
+    }
+    .ps-item {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 18px 20px;
+      box-shadow: var(--shadow);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .ps-problem {
+      display: flex;
+      gap: 10px;
+      align-items: flex-start;
+      color: #991b1b;
+      background: var(--danger-soft);
+      padding: 10px 12px;
+      border-radius: 8px;
+      font-size: 13.5px;
+      font-weight: 500;
+    }
+    .ps-solution {
+      display: flex;
+      gap: 10px;
+      align-items: flex-start;
+      color: #065f46;
+      background: var(--success-soft);
+      padding: 10px 12px;
+      border-radius: 8px;
+      font-size: 13.5px;
+      font-weight: 500;
+    }
+
+    /* Badges */
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    .b-blue { background: var(--primary-soft); color: var(--primary); }
+    .b-green { background: var(--success-soft); color: var(--success); }
+    .b-amber { background: var(--warning-soft); color: var(--warning); }
+    .b-red { background: var(--danger-soft); color: var(--danger); }
+    .b-purple { background: var(--purple-soft); color: var(--purple); }
+    .b-gray { background: var(--surface-2); color: var(--muted); }
+
+    /* Workflow 7 stages */
+    .workflow-bar {
+      display: grid;
+      grid-template-columns: repeat(7, 1fr);
+      gap: 8px;
+      margin-bottom: 18px;
+    }
+    .wf-step {
+      background: var(--surface);
+      border: 1.5px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 10px;
+      cursor: pointer;
+      text-align: left;
+      transition: all 0.15s;
+    }
+    .wf-step:hover { border-color: var(--primary); }
+    .wf-step.active {
+      background: var(--primary-soft);
+      border-color: var(--primary);
+      box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+    }
+    .wf-num { font-size: 11px; font-weight: 700; color: var(--primary); text-transform: uppercase; }
+    .wf-name { font-size: 13px; font-weight: 700; margin-top: 3px; color: var(--text); }
+    .wf-detail {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 22px 24px;
+      box-shadow: var(--shadow);
+      display: grid;
+      grid-template-columns: 1.4fr 1fr;
+      gap: 24px;
+    }
+    .wf-list { padding-left: 18px; color: var(--muted); font-size: 14px; }
+    .wf-list li { margin-bottom: 6px; }
+    .wf-meta-box {
+      background: var(--surface-2);
+      border-radius: 10px;
+      padding: 16px;
+      font-size: 13.5px;
+    }
+    .wf-meta-box div { margin-bottom: 8px; }
+    .wf-meta-box strong { color: var(--text); }
+
+    /* Interactive App Mockup Shell */
+    .proto-controls {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+    .role-switcher {
+      display: inline-flex;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 4px;
+      gap: 4px;
+    }
+    .role-btn {
+      border: none;
+      background: transparent;
+      padding: 6px 12px;
+      border-radius: 7px;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--muted);
+      cursor: pointer;
+    }
+    .role-btn.active { background: var(--primary); color: #fff; }
+
+    .app-frame {
+      background: var(--surface);
+      border: 1px solid #cbd5e1;
+      border-radius: 16px;
+      overflow: hidden;
+      box-shadow: var(--shadow-lg);
+    }
+    .browser-bar {
+      background: #e2e8f0;
+      padding: 10px 16px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      border-bottom: 1px solid #cbd5e1;
+    }
+    .dots { display: flex; gap: 6px; }
+    .dot { width: 11px; height: 11px; border-radius: 50%; }
+    .dot.r { background: #ef4444; }
+    .dot.y { background: #f59e0b; }
+    .dot.g { background: #10b981; }
+    .url-bar {
+      flex: 1;
+      background: #fff;
+      border-radius: 6px;
+      padding: 4px 12px;
+      font-size: 12.5px;
+      color: var(--subtle);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+
+    .app-body {
+      display: grid;
+      grid-template-columns: 270px 1fr;
+      min-height: 680px;
+    }
+    .app-sidebar {
+      background: var(--sidebar);
+      color: #cbd5e1;
+      padding: 16px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      overflow-y: auto;
+    }
+    .sb-section {
+      font-size: 10.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: #64748b;
+      padding: 10px 10px 4px;
+    }
+    .tree-project {
+      margin-bottom: 4px;
+    }
+    .tree-parent {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      width: 100%;
+      padding: 8px 10px;
+      border-radius: 8px;
+      border: none;
+      background: transparent;
+      color: #e2e8f0;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      text-align: left;
+      gap: 6px;
+    }
+    .tree-parent:hover { background: var(--sidebar-hover); }
+    .tree-parent.expanded { background: #1e293b; color: #fff; }
+    .tree-caret {
+      display: inline-block;
+      width: 14px;
+      font-size: 11px;
+      color: #94a3b8;
+    }
+    .tree-children {
+      display: none;
+      margin-left: 14px;
+      padding-left: 10px;
+      border-left: 1px solid #334155;
+      margin-top: 3px;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .tree-children.open { display: flex; }
+    .tree-child {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 6px 10px;
+      border-radius: 6px;
+      border: none;
+      background: transparent;
+      color: #94a3b8;
+      font-size: 12.5px;
+      font-weight: 500;
+      cursor: pointer;
+      text-align: left;
+      width: 100%;
+    }
+    .tree-child:hover { background: var(--sidebar-hover); color: #fff; }
+    .tree-child.active { background: var(--primary); color: #fff; font-weight: 600; }
+    .breadcrumb {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12.5px;
+      color: var(--subtle);
+      margin-bottom: 12px;
+      flex-wrap: wrap;
+    }
+    .breadcrumb strong { color: var(--text); }
+
+    /* Horizontal Tabs inside each page */
+    .h-tabs {
+      display: flex;
+      gap: 4px;
+      border-bottom: 2px solid var(--border);
+      margin-bottom: 18px;
+      flex-wrap: wrap;
+    }
+    .h-tab {
+      background: transparent;
+      border: none;
+      padding: 9px 15px;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--subtle);
+      cursor: pointer;
+      border-bottom: 2px solid transparent;
+      margin-bottom: -2px;
+      transition: all 0.15s;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .h-tab:hover { color: var(--text); background: rgba(15,23,42,0.03); border-radius: 6px 6px 0 0; }
+    .h-tab.active {
+      color: var(--primary);
+      border-bottom-color: var(--primary);
+    }
+    .h-tab-count {
+      font-size: 11px;
+      padding: 1px 6px;
+      border-radius: 999px;
+      background: var(--surface-2);
+      color: var(--muted);
+    }
+    .h-tab.active .h-tab-count {
+      background: var(--primary-soft);
+      color: var(--primary);
+    }
+
+    /* Visual Flow, Architecture & Calendar inside Workspace */
+    .flow-diagram {
+      display: flex;
+      align-items: stretch;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin: 12px 0;
+    }
+    .flow-node {
+      flex: 1;
+      min-width: 140px;
+      background: #fff;
+      border: 1.5px solid #bfdbfe;
+      border-radius: 10px;
+      padding: 12px;
+      position: relative;
+    }
+    .flow-node .fn-step { font-size: 11px; font-weight: 700; color: var(--primary); text-transform: uppercase; }
+    .flow-node .fn-title { font-size: 13px; font-weight: 700; margin: 4px 0; color: var(--text); }
+    .flow-node .fn-desc { font-size: 12px; color: var(--muted); }
+    .flow-arrow { display: flex; align-items: center; font-weight: 800; color: var(--primary); font-size: 18px; }
+
+    .arch-layer {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 14px;
+      margin-bottom: 10px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .arch-boxes { display: flex; gap: 8px; flex-wrap: wrap; }
+    .arch-box {
+      background: #fff;
+      border: 1px solid #cbd5e1;
+      border-radius: 7px;
+      padding: 6px 11px;
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--text);
+    }
+
+    .cal-grid {
+      display: grid;
+      grid-template-columns: repeat(7, 1fr);
+      gap: 6px;
+      margin-top: 10px;
+    }
+    .cal-head {
+      text-align: center;
+      font-size: 11.5px;
+      font-weight: 700;
+      color: var(--subtle);
+      padding: 4px;
+    }
+    .cal-day {
+      background: #fff;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      min-height: 68px;
+      padding: 6px;
+      font-size: 11.5px;
+    }
+    .cal-day .cd-num { font-weight: 700; color: var(--subtle); margin-bottom: 4px; }
+    .cal-ev {
+      font-size: 10.5px;
+      font-weight: 600;
+      padding: 2px 5px;
+      border-radius: 4px;
+      margin-bottom: 3px;
+      line-height: 1.3;
+    }
+    .cal-ev.tech { background: var(--primary-soft); color: var(--primary); }
+    .cal-ev.dept { background: var(--warning-soft); color: var(--warning); }
+    .cal-ev.done { background: var(--success-soft); color: var(--success); }
+    .cal-ev.late { background: var(--danger-soft); color: var(--danger); }
+
+    .why-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+    .why-box {
+      background: #fff;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px;
+    }
+    .why-box h4 { font-size: 13px; font-weight: 700; margin-bottom: 6px; }
+    .why-box p { font-size: 12.5px; color: var(--muted); }
+
+    /* Gantt Chart */
+    .gantt-wrap { overflow-x: auto; }
+    .gantt-table { width: 100%; min-width: 720px; border-collapse: collapse; font-size: 12.5px; }
+    .gantt-table th { background: var(--surface-2); padding: 8px; text-align: center; font-size: 11.5px; border: 1px solid var(--border); }
+    .gantt-table th:first-child { text-align: left; width: 240px; }
+    .gantt-table td { border: 1px solid var(--border); padding: 7px 8px; position: relative; }
+    .gantt-track { position: relative; height: 26px; background: repeating-linear-gradient(90deg, transparent, transparent 16.5%, rgba(148,163,184,0.12) 16.5%, rgba(148,163,184,0.12) 16.66%); border-radius: 4px; }
+    .gantt-bar {
+      position: absolute;
+      top: 3px;
+      height: 20px;
+      border-radius: 5px;
+      color: #fff;
+      font-size: 11px;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      padding: 0 7px;
+      white-space: nowrap;
+      overflow: hidden;
+      box-shadow: 0 1px 2px rgba(0,0,0,0.12);
+    }
+    .gantt-bar.tech { background: #2563eb; }
+    .gantt-bar.dept { background: #d97706; }
+    .gantt-bar.done { background: #059669; }
+    .gantt-bar.late { background: #dc2626; }
+    .gantt-today {
+      position: absolute;
+      top: 0; bottom: 0;
+      width: 2px;
+      background: #ef4444;
+      z-index: 5;
+    }
+
+    /* Agile Kanban (5 active columns) */
+    .kanban { display: grid; grid-template-columns: repeat(5, minmax(175px, 1fr)); gap: 8px; overflow-x: auto; padding-bottom: 4px; }
+    .gate-banner {
+      background: #fffbeb;
+      border: 1px solid #fde68a;
+      color: #92400e;
+      padding: 9px 12px;
+      border-radius: 8px;
+      font-size: 12.5px;
+      margin-bottom: 14px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .kb-col { background: var(--surface-2); border-radius: 10px; padding: 10px; min-height: 260px; }
+    .kb-head { font-size: 12px; font-weight: 700; color: var(--muted); display: flex; justify-content: space-between; margin-bottom: 10px; text-transform: uppercase; }
+    .kb-card {
+      background: #fff;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px;
+      margin-bottom: 8px;
+      box-shadow: 0 1px 2px rgba(15,23,42,0.04);
+      font-size: 12.5px;
+    }
+    .kb-card strong { display: block; margin-bottom: 5px; color: var(--text); }
+    .kb-meta { display: flex; justify-content: space-between; align-items: center; font-size: 11px; color: var(--subtle); margin-top: 6px; }
+
+    /* Swimlane & Detailed Architecture */
+    .swimlane { border: 1px solid var(--border); border-radius: 10px; overflow: hidden; margin-top: 10px; }
+    .sl-row { display: grid; grid-template-columns: 150px 1fr; border-bottom: 1px solid var(--border); }
+    .sl-row:last-child { border-bottom: none; }
+    .sl-actor {
+      background: var(--surface-2);
+      padding: 14px 12px;
+      font-size: 12.5px;
+      font-weight: 700;
+      color: var(--text);
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+    }
+    .sl-steps { padding: 12px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; background: #fff; }
+    .sl-box {
+      border: 1.5px solid #cbd5e1;
+      border-radius: 8px;
+      padding: 8px 11px;
+      font-size: 12px;
+      background: #f8fafc;
+      max-width: 210px;
+    }
+    .sl-box.primary { border-color: #93c5fd; background: var(--primary-soft); }
+    .sl-box.warn { border-color: #fcd34d; background: var(--warning-soft); }
+    .sl-box.ok { border-color: #6ee7b7; background: var(--success-soft); }
+    .erd-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 10px; }
+    .erd-box { background: #fff; border: 1px solid #cbd5e1; border-radius: 8px; overflow: hidden; font-size: 12px; }
+    .erd-head { background: #1e293b; color: #fff; padding: 6px 10px; font-weight: 700; font-family: ui-monospace, monospace; }
+    .erd-body { padding: 8px 10px; color: var(--muted); line-height: 1.5; }
+    /* Inline Form & Connected Flow Strip */
+    .inline-form {
+      display: grid;
+      grid-template-columns: 2fr 1.2fr 1fr 1fr 1fr auto;
+      gap: 8px;
+      background: var(--surface-2);
+      padding: 12px;
+      border-radius: 10px;
+      margin-bottom: 14px;
+      align-items: end;
+    }
+    .inline-form label { display: block; font-size: 11px; font-weight: 700; color: var(--subtle); margin-bottom: 3px; }
+    .inline-form input, .inline-form select {
+      width: 100%;
+      padding: 6px 8px;
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      font-size: 12.5px;
+      background: #fff;
+    }
+    .link-chain {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+      background: #eff6ff;
+      border: 1px solid #bfdbfe;
+      padding: 8px 12px;
+      border-radius: 8px;
+      font-size: 12px;
+      color: #1e40af;
+      margin-bottom: 14px;
+    }
+    .link-chain span.lc-node {
+      background: #fff;
+      border: 1px solid #93c5fd;
+      padding: 2px 8px;
+      border-radius: 6px;
+      font-weight: 700;
+    }
+    /* Wireframe Preview & Filter Pills */
+    .wf-mock {
+      border: 1.5px dashed #94a3b8;
+      border-radius: 10px;
+      background: #f8fafc;
+      padding: 14px;
+      margin-top: 10px;
+    }
+    .wf-mock-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding-bottom: 10px;
+      margin-bottom: 12px;
+      border-bottom: 1px solid #e2e8f0;
+      font-size: 12.5px;
+      font-weight: 700;
+    }
+    .wf-mock-grid { display: grid; grid-template-columns: 1.1fr 1fr; gap: 12px; }
+    .wf-mock-pane {
+      background: #fff;
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      padding: 12px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .filter-pills { display: flex; gap: 6px; margin-bottom: 12px; flex-wrap: wrap; }
+    .f-pill {
+      padding: 5px 12px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: #fff;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--muted);
+      cursor: pointer;
+    }
+    .f-pill.active { background: var(--primary); color: #fff; border-color: var(--primary); }
+    .signoff-box {
+      border: 1.5px solid #cbd5e1;
+      border-radius: 10px;
+      padding: 14px 16px;
+      margin-top: 14px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+      background: #fff;
+    }
+    .signoff-box.ready { border-color: #10b981; background: var(--success-soft); }
+    .ai-bar {
+      background: linear-gradient(90deg, #eef2ff 0%, #f5f3ff 100%);
+      border: 1px solid #c7d2fe;
+      border-radius: 10px;
+      padding: 10px 14px;
+      margin-bottom: 14px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      font-size: 12.5px;
+      color: #3730a3;
+    }
+    .btn-ai {
+      background: linear-gradient(135deg, #4f46e5, #7c3aed);
+      color: #fff;
+      border: none;
+    }
+    .btn-ai:hover { opacity: 0.92; }
+    /* AI Dynamic Presentation Studio Canvas */
+    .ai-studio-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      background: #f8fafc;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 12px;
+      margin-bottom: 12px;
+    }
+    .ai-block-toggles {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+      margin-bottom: 12px;
+    }
+    .blk-chip {
+      padding: 4px 10px;
+      border-radius: 6px;
+      font-size: 11.5px;
+      font-weight: 600;
+      border: 1px solid #cbd5e1;
+      background: #fff;
+      color: var(--muted);
+      cursor: pointer;
+    }
+    .blk-chip.on { background: #ede9fe; color: #5b21b6; border-color: #a78bfa; }
+    .ai-canvas-block {
+      background: #fff;
+      border: 1px solid var(--border);
+      border-left: 4px solid #7c3aed;
+      border-radius: 10px;
+      padding: 14px 16px;
+      margin-bottom: 12px;
+    }
+    .ai-canvas-block h4 { font-size: 13.5px; font-weight: 700; margin-bottom: 8px; display: flex; justify-content: space-between; align-items: center; }
+    .ba-compare { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; font-size: 12.5px; }
+    .ba-col { padding: 10px; border-radius: 8px; }
+    .ba-col.before { background: var(--danger-soft); color: #991b1b; }
+    .ba-col.after { background: var(--success-soft); color: #065f46; }
+    /* Modal for Real Reports & Document Version History */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.55);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 200;
+      padding: 20px;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal-box {
+      background: #fff;
+      border-radius: 14px;
+      max-width: 680px;
+      width: 100%;
+      max-height: 82vh;
+      display: flex;
+      flex-direction: column;
+      box-shadow: var(--shadow-lg);
+      overflow: hidden;
+    }
+    .modal-head {
+      padding: 14px 18px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-weight: 700;
+      font-size: 15px;
+    }
+    .modal-body { padding: 16px 18px; overflow-y: auto; font-size: 13px; }
+    .modal-foot { padding: 12px 18px; border-top: 1px solid var(--border); display: flex; justify-content: flex-end; gap: 8px; background: var(--surface-2); }
+    .report-pre {
+      background: #0f172a;
+      color: #e2e8f0;
+      padding: 14px;
+      border-radius: 8px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12px;
+      white-space: pre-wrap;
+      line-height: 1.55;
+    }
+    @media (max-width: 960px) { .ba-compare { grid-template-columns: 1fr; } }
+    @media (max-width: 960px) { .kanban, .erd-grid, .why-grid, .inline-form, .wf-mock-grid { grid-template-columns: 1fr; } }
+    .sb-logo {
+      padding: 6px 10px 16px;
+      border-bottom: 1px solid #1e293b;
+      margin-bottom: 10px;
+      font-weight: 700;
+      color: #fff;
+      font-size: 14.5px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .sb-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 9px 12px;
+      border-radius: 8px;
+      font-size: 13.5px;
+      font-weight: 500;
+      color: #cbd5e1;
+      cursor: pointer;
+      border: none;
+      background: transparent;
+      text-align: left;
+      width: 100%;
+    }
+    .sb-item:hover { background: var(--sidebar-hover); color: #fff; }
+    .sb-item.active { background: var(--primary); color: #fff; font-weight: 600; }
+    .sb-count {
+      font-size: 11px;
+      padding: 1px 7px;
+      border-radius: 999px;
+      background: rgba(255,255,255,0.14);
+    }
+    .sb-user {
+      margin-top: auto;
+      padding-top: 14px;
+      border-top: 1px solid #1e293b;
+      font-size: 12.5px;
+      color: #94a3b8;
+      padding-left: 8px;
+    }
+    .sb-user strong { color: #fff; display: block; font-size: 13px; }
+
+    .app-main {
+      background: #f8fafc;
+      padding: 24px;
+      overflow-x: auto;
+    }
+    .screen { display: none; }
+    .screen.active { display: block; }
+
+    .screen-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 12px;
+      margin-bottom: 20px;
+      flex-wrap: wrap;
+    }
+    .screen-header h3 { font-size: 20px; font-weight: 800; }
+    .screen-header p { font-size: 13px; color: var(--subtle); }
+
+    /* KPI & Tables inside Prototype */
+    .kpi-row {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+    .kpi-box {
+      background: #fff;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px 16px;
+    }
+    .kpi-box .k-label { font-size: 12px; color: var(--subtle); font-weight: 600; }
+    .kpi-box .k-val { font-size: 24px; font-weight: 800; margin: 4px 0 2px; }
+    .kpi-box .k-sub { font-size: 11.5px; color: var(--muted); }
+
+    .panel {
+      background: #fff;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px;
+      margin-bottom: 16px;
+    }
+    .panel-title {
+      font-size: 14px;
+      font-weight: 700;
+      margin-bottom: 12px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+    }
+    th {
+      text-align: left;
+      padding: 9px 10px;
+      background: var(--surface-2);
+      color: var(--muted);
+      font-weight: 700;
+      font-size: 12px;
+      border-bottom: 1px solid var(--border);
+    }
+    td {
+      padding: 10px;
+      border-bottom: 1px solid var(--border);
+      vertical-align: middle;
+    }
+    tr:last-child td { border-bottom: none; }
+
+    .progress-track {
+      width: 100%;
+      height: 7px;
+      background: var(--surface-2);
+      border-radius: 999px;
+      overflow: hidden;
+    }
+    .progress-fill { height: 100%; border-radius: 999px; background: var(--primary); }
+
+    .stepper {
+      display: grid;
+      grid-template-columns: repeat(7, 1fr);
+      gap: 6px;
+      margin-bottom: 16px;
+    }
+    .st-node {
+      font-size: 11px;
+      text-align: center;
+      padding: 6px 4px;
+      border-radius: 6px;
+      font-weight: 600;
+      background: var(--surface-2);
+      color: var(--subtle);
+    }
+    .st-node.done { background: var(--success-soft); color: var(--success); }
+    .st-node.current { background: var(--primary); color: #fff; }
+
+    .toast {
+      position: fixed;
+      bottom: 24px;
+      right: 24px;
+      background: #0f172a;
+      color: #fff;
+      padding: 12px 18px;
+      border-radius: 10px;
+      font-size: 13.5px;
+      font-weight: 500;
+      box-shadow: var(--shadow-lg);
+      opacity: 0;
+      transform: translateY(12px);
+      transition: all 0.2s;
+      pointer-events: none;
+      z-index: 100;
+    }
+    .toast.show { opacity: 1; transform: translateY(0); }
+
+    .role-banner {
+      background: var(--primary-soft);
+      border: 1px solid #bfdbfe;
+      color: #1e40af;
+      padding: 10px 14px;
+      border-radius: 8px;
+      font-size: 13px;
+      margin-bottom: 16px;
+    }
+
+    /* Footer */
+    footer {
+      border-top: 1px solid var(--border);
+      padding: 24px;
+      text-align: center;
+      color: var(--subtle);
+      font-size: 13px;
+    }
+
+    @media (max-width: 960px) {
+      .hero-grid, .grid-2, .grid-3, .grid-4, .ps-grid, .wf-detail, .kpi-row, .app-body {
+        grid-template-columns: 1fr;
+      }
+      .workflow-bar, .stepper { grid-template-columns: repeat(2, 1fr); }
+      .hero { padding: 32px 24px; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Top Navigation -->
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-badge">QL</div>
+      <span>Hệ thống QLDA Công nghệ</span>
+    </div>
+    <nav class="nav-links">
+      <a class="nav-link" href="#tong-quan">Tổng quan</a>
+      <a class="nav-link" href="#quy-trinh">Quy trình</a>
+      <a class="nav-link" href="#trang-thai">Trạng thái</a>
+      <a class="nav-link" href="#ai-agents">Đội ngũ AI Agents</a>
+      <a class="nav-link cta" href="#giao-dien">Giao diện mẫu</a>
+      <a class="nav-link" href="#kien-truc">Lộ trình</a>
+    </nav>
+  </header>
+
+  <main class="container">
+
+    <!-- HERO -->
+    <div class="hero" id="tong-quan">
+      <div class="hero-grid">
+        <div>
+          <div class="hero-pill">Product Blueprint • Technology Project & Product Management System</div>
+          <h1>Hệ thống Quản lý Dự án & Phát triển Sản phẩm Công nghệ</h1>
+          <p>
+            Không chỉ là phần mềm giao việc — đây là <strong>hệ thống quản lý toàn bộ vòng đời phát triển sản phẩm công nghệ</strong>, tạo ra quy trình phối hợp thống nhất giữa <strong>Phòng Công nghệ</strong>, <strong>Phòng ban đối tác</strong> và <strong>Ban quản lý</strong>.
+          </p>
+          <div class="hero-actions">
+            <a href="#giao-dien" class="btn btn-primary">Trải nghiệm Giao diện mẫu ↓</a>
+            <a href="#van-de" class="btn btn-ghost">Hệ thống giải quyết gì?</a>
+          </div>
+        </div>
+        <div class="hero-cards">
+          <div class="hero-stat">
+            <div class="num">7 Giai đoạn</div>
+            <div class="lbl">Chuẩn hóa từ Tiếp nhận đến Bàn giao & Cải tiến</div>
+          </div>
+          <div class="hero-stat">
+            <div class="num">4 Nhóm quyền</div>
+            <div class="lbl">Ban quản lý, QT Công nghệ, TV Công nghệ, Phòng ban</div>
+          </div>
+          <div class="hero-stat">
+            <div class="num">Scope Freeze</div>
+            <div class="lbl">Chốt phạm vi rõ ràng, kiểm soát Change Request</div>
+          </div>
+          <div class="hero-stat">
+            <div class="num">Minh bạch chờ</div>
+            <div class="lbl">Hiển thị rõ đang chờ bên nào & đã chờ bao lâu</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- SECTION 1: PROBLEMS & SOLUTIONS -->
+    <section id="van-de">
+      <span class="section-tag">1. Bài toán & Giá trị cốt lõi</span>
+      <h2 class="section-title">Hệ thống này giải quyết những vấn đề gì?</h2>
+      <p class="section-desc">
+        Thay vì xây dựng một phần mềm quản trị doanh nghiệp cồng kềnh, QLDA tập trung giải quyết đúng 6 điểm nghẽn thực tế đang làm dự án Công nghệ bị kéo dài và khó nghiệm thu.
+      </p>
+
+      <div class="ps-grid">
+        <div class="ps-item">
+          <div class="ps-problem"><span>✕</span><span>Thiếu nơi quản lý tập trung kế hoạch, tiến độ và trạng thái các dự án phần mềm/AI.</span></div>
+          <div class="ps-solution"><span>✓</span><span><strong>Quản lý tập trung + Dashboard 2 góc nhìn:</strong> Ban quản lý nhìn toàn cảnh & điểm nghẽn; nhóm thực hiện nhìn việc của mình.</span></div>
+        </div>
+        <div class="ps-item">
+          <div class="ps-problem"><span>✕</span><span>Yêu cầu đầu vào không rõ ràng, hiểu khác nhau dẫn đến làm xong phải sửa đi sửa lại.</span></div>
+          <div class="ps-solution"><span>✓</span><span><strong>Xác nhận tài liệu & Scope Freeze:</strong> Chốt phạm vi có lưu người xác nhận + thời điểm. Phát sinh mới phải tạo Change Request.</span></div>
+        </div>
+        <div class="ps-item">
+          <div class="ps-problem"><span>✕</span><span>Hai bên chờ nhau (Công nghệ chờ UAT, phòng ban chờ bản dùng được) mà không ai thấy điểm tắc.</span></div>
+          <div class="ps-solution"><span>✓</span><span><strong>Theo dõi "Đang chờ bên nào?" + Thời gian chờ:</strong> Hệ thống đếm ngày chờ và cảnh báo quá hạn phản hồi tự động.</span></div>
+        </div>
+        <div class="ps-item">
+          <div class="ps-problem"><span>✕</span><span>Phòng ban muốn sản phẩm hoàn hảo 100% mới dùng, làm chậm bàn giao và tắc dự án mới.</span></div>
+          <div class="ps-solution"><span>✓</span><span><strong>Bàn giao theo phiên bản (V1 → V1.1 → V2):</strong> Ưu tiên đưa V1 lõi vào dùng sớm; cải tiến chưa gấp chuyển sang phiên bản sau.</span></div>
+        </div>
+        <div class="ps-item">
+          <div class="ps-problem"><span>✕</span><span>Gộp chung lỗi kỹ thuật với yêu cầu phát sinh mới khi kiểm thử, gây phình phạm vi không kiểm soát.</span></div>
+          <div class="ps-solution"><span>✓</span><span><strong>Tách bạch Tech Test & UAT + Phân loại 5 nhãn:</strong> Phân rõ Lỗi nghiêm trọng / Lỗi thường / Thiếu yêu cầu vs Yêu cầu mới / Cải tiến.</span></div>
+        </div>
+        <div class="ps-item">
+          <div class="ps-problem"><span>✕</span><span>Không rõ ai chịu trách nhiệm chính ở mỗi phía, trao đổi rời rạc không lưu vết quyết định.</span></div>
+          <div class="ps-solution"><span>✓</span><span><strong>Đầu mối 2 phía bắt buộc + Audit Log:</strong> Mỗi dự án có 1 đầu mối Công nghệ & 1 đầu mối Phòng ban; mọi phê duyệt đều lưu lịch sử.</span></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECTION 2: 7-STAGE WORKFLOW -->
+    <section id="quy-trinh">
+      <span class="section-tag">2. Cách sử dụng & Vận hành</span>
+      <h2 class="section-title">Quy trình vận hành chuẩn 7 giai đoạn</h2>
+      <p class="section-desc">
+        Bấm vào từng giai đoạn bên dưới để xem chi tiết cách các bên phối hợp, đầu ra bắt buộc và điều kiện chuyển bước.
+      </p>
+
+      <div class="workflow-bar" id="wfBar"></div>
+      <div class="wf-detail" id="wfDetail"></div>
+    </section>
+
+    <!-- SECTION 2B: STATE MACHINE & STATUS DESIGN -->
+    <section id="trang-thai">
+      <span class="section-tag">2B. Hệ thống Trạng thái chuẩn (State Machine)</span>
+      <h2 class="section-title">Thiết kế Trạng thái 2 Trục — Nhìn vào biết ngay tiến độ & ai đang giữ bóng</h2>
+      <p class="section-desc">
+        Để tránh hiểu nhầm tiến độ, mỗi dự án được hiển thị đồng thời theo <strong>2 trục độc lập</strong>: <em>(1) Đang ở bước nào trong quy trình</em> và <em>(2) Bóng đang ở bên nào (SLA)</em>, đi kèm điều kiện bắt buộc (Gate) để chuyển trạng thái.
+      </p>
+
+      <div class="grid-2" style="margin-bottom:18px">
+        <div class="card">
+          <h3>Trục 1: 10 Trạng thái Vòng đời Dự án & Điều kiện chuyển bước</h3>
+          <table style="margin-top:10px">
+            <thead><tr><th>Trạng thái Dự án</th><th>Ý nghĩa</th><th>Điều kiện chuyển tiếp (Gate)</th></tr></thead>
+            <tbody>
+              <tr><td><span class="badge b-gray">1. Mới tiếp nhận</span></td><td>Phòng ban vừa gửi yêu cầu</td><td>Công nghệ thẩm định & gắn đầu mối 2 phía</td></tr>
+              <tr><td><span class="badge b-blue">2. Đang phân tích</span></td><td>Khảo sát, vẽ Swimlane & Wireframe</td><td>Gửi tài liệu Scope & UI cho phòng ban</td></tr>
+              <tr><td><span class="badge b-amber">3. Chờ xác nhận Scope</span></td><td>Bóng ở Phòng ban (hạn 2 ngày)</td><td>Phòng ban bấm <strong>Xác nhận Scope & UI</strong></td></tr>
+              <tr><td><span class="badge b-blue">4. Thiết kế & Kế hoạch</span></td><td>Chia Sprint, Đầu việc, Gantt V1</td><td>Chốt mốc bàn giao V1</td></tr>
+              <tr><td><span class="badge b-blue">5. Đang phát triển</span></td><td>Công nghệ đang lập trình</td><td>Xong đầu việc lõi V1</td></tr>
+              <tr><td><span class="badge b-purple">6. Kiểm thử Tech Test</span></td><td>Công nghệ tự test kỹ thuật</td><td>Đạt kiểm thử nội bộ, đủ chuẩn UAT</td></tr>
+              <tr><td><span class="badge b-purple">7. Kiểm thử UAT</span></td><td>Phòng ban test theo AC (hạn 3 ngày)</td><td>Đạt 100% AC V1 & 0 lỗi nghiêm trọng</td></tr>
+              <tr><td><span class="badge b-amber">8. Chờ ký nghiệm thu</span></td><td>Đã đạt UAT, chờ ký bàn giao</td><td>Đầu mối bấm <strong>Ký Nghiệm thu V1</strong></td></tr>
+              <tr><td><span class="badge b-green">9. Đã bàn giao</span></td><td>Đang vận hành thật (mở Hotfix/V2)</td><td>Đóng dự án khi hoàn thành mục tiêu</td></tr>
+              <tr><td><span class="badge b-gray">10. Tạm dừng / Đã đóng</span></td><td>On Hold (đóng băng SLA) hoặc kết thúc</td><td>Chỉ Ban quản lý/QT Công nghệ thay đổi</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="card">
+          <h3>Trục 2: Trạng thái Đầu việc (6 mức), Tài liệu & Lỗi UAT</h3>
+          <table style="margin-top:10px;margin-bottom:14px">
+            <thead><tr><th>Trạng thái Đầu việc (Task)</th><th>Màu</th><th>Ý nghĩa tiến độ</th></tr></thead>
+            <tbody>
+              <tr><td><strong>Cần làm (Backlog)</strong></td><td><span class="badge b-gray">Xám</span></td><td>Đã lên kế hoạch, chưa tới lượt</td></tr>
+              <tr><td><strong>Đang làm (In Progress)</strong></td><td><span class="badge b-blue">Xanh dương</span></td><td>Người phụ trách đang thực thi</td></tr>
+              <tr><td><strong>Chờ Review / Tech Test</strong></td><td><span class="badge b-purple">Tím</span></td><td>Code xong, đang kiểm tra chất lượng</td></tr>
+              <tr><td><strong>Chờ phản hồi (Waiting)</strong></td><td><span class="badge b-amber">Cam</span></td><td>Bóng đang ở Phòng ban / Ban quản lý</td></tr>
+              <tr><td><strong>Bị chặn (Blocked)</strong></td><td><span class="badge b-red">Đỏ</span></td><td>Vướng phụ thuộc hoặc Bên thứ ba</td></tr>
+              <tr><td><strong>Hoàn thành (Done)</strong></td><td><span class="badge b-green">Xanh lá</span></td><td>Đã đạt đầu ra, tính vào % tiến độ</td></tr>
+            </tbody>
+          </table>
+          <div style="background:var(--surface-2);padding:12px;border-radius:8px;font-size:12.5px;color:var(--muted)">
+            <div style="margin-bottom:6px"><strong>Tài liệu:</strong> <code>Đang soạn</code> → <code>Chờ xác nhận</code> → <code>Yêu cầu chỉnh sửa</code> / <code>Đã xác nhận (Scope Freeze)</code></div>
+            <div><strong>Lỗi UAT:</strong> <code>Mới ghi nhận</code> → <code>Đã phân loại (5 nhãn)</code> → <code>Đang sửa</code> → <code>Chờ test lại (Retest)</code> → <code>Đã đóng (Verified)</code></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECTION 3: ROLES & PERMISSIONS -->
+    <section id="phan-quyen">
+      <span class="section-tag">3. Đối tượng sử dụng</span>
+      <h2 class="section-title">4 Nhóm người dùng & Phân quyền</h2>
+      <p class="section-desc">
+        Phân quyền chặt chẽ ở cấp server: phòng ban chỉ thấy dự án mình tham gia, mọi thao tác xác nhận đều ghi nhận người thực hiện và thời gian.
+      </p>
+
+      <div class="grid-4">
+        <div class="card">
+          <span class="badge b-purple" style="margin-bottom:10px">Ban quản lý</span>
+          <h3>Giám sát & Quyết định</h3>
+          <p>Xem Dashboard toàn hệ thống, nắm bắt điểm nghẽn đang chờ bên nào, phê duyệt Change Request lớn và xử lý các dự án có nguy cơ trễ.</p>
+        </div>
+        <div class="card">
+          <span class="badge b-blue" style="margin-bottom:10px">Quản trị Công nghệ</span>
+          <h3>Điều phối toàn bộ</h3>
+          <p>Quản lý toàn bộ dự án, người dùng, phòng ban, phân công đầu mối Công nghệ, cấu hình hạn phản hồi và xem báo cáo tuần.</p>
+        </div>
+        <div class="card">
+          <span class="badge b-green" style="margin-bottom:10px">Thành viên Công nghệ</span>
+          <h3>Phân tích & Phát triển</h3>
+          <p>Phân tích yêu cầu, đăng tài liệu phạm vi, quản lý công việc, thực hiện Tech Testing, phân loại phản hồi UAT và đóng gói phiên bản bàn giao.</p>
+        </div>
+        <div class="card">
+          <span class="badge b-amber" style="margin-bottom:10px">Phòng ban đối tác</span>
+          <h3>Đặt hàng & Nghiệm thu</h3>
+          <p>Tạo yêu cầu dự án mới, xác nhận tài liệu phạm vi, thực hiện kiểm thử UAT theo nghiệp vụ thực tế, gửi phản hồi và ký nghiệm thu bàn giao.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECTION 3B: AI VIRTUAL TECH OFFICE (2-PHASE MODEL) -->
+    <section id="ai-agents">
+      <span class="section-tag">3B. Mô hình "Văn phòng Công nghệ AI" (Con người lên Ý tưởng & Duyệt • AI thực thi chuẩn quy trình)</span>
+      <h2 class="section-title">Nạp Ý tưởng từ AI bên ngoài → Văn phòng AI phân tích, trình bày & điều phối toàn bộ quy trình</h2>
+      <p class="section-desc">
+        Đội Công nghệ chỉ cần tập trung <strong>nghiên cứu, lên ý tưởng gốc</strong> (với các công cụ AI bên ngoài) và nạp tài liệu vào hệ thống; <strong>Con người</strong> giữ quyền góp ý và phê duyệt. Toàn bộ phần chuyển hóa thành tài liệu trực quan cho đối tác, tổng hợp góp ý, phân tích thiết kế hệ thống chuẩn, chia đầu việc và lập Gantt do <strong>các nhân sự AI Bots</strong> đảm nhiệm.
+      </p>
+
+      <div class="grid-2" style="margin-bottom:18px">
+        <div class="card" style="border-left:4px solid #7c3aed">
+          <span class="badge b-purple" style="margin-bottom:8px">CHẶNG 1 • Vòng lặp Ý tưởng & Thuyết trình Đối tác</span>
+          <h3>Nạp Ý tưởng → AI Trình bày trực quan → Thu & Tổng hợp Góp ý</h3>
+          <ol class="wf-list" style="margin-top:8px">
+            <li><strong>Tiếp nhận nhu cầu KH/Đối tác:</strong> Bài toán cần giải quyết vấn đề X.</li>
+            <li><strong>Đội Công nghệ lên Ý tưởng (bên ngoài)</strong> và nạp tài liệu vào hệ thống.</li>
+            <li><strong>AI Bot Trình bày:</strong> Đọc, suy luận & biến ý tưởng thành báo cáo, tính năng, cách dùng và sơ đồ trực quan để mọi bên đều hiểu.</li>
+            <li><strong>Các bên gửi ý kiến điều chỉnh</strong> trực tiếp trên bản trình bày.</li>
+            <li><strong>AI Bot Tổng hợp góp ý</strong> trả về cho Đội Công nghệ → sửa lại ý tưởng & nạp bản v2 cho đến khi <strong>Con người bấm CHỐT Ý TƯỞNG</strong>.</li>
+          </ol>
+        </div>
+
+        <div class="card" style="border-left:4px solid #2563eb">
+          <span class="badge b-blue" style="margin-bottom:8px">CHẶNG 2 • Quy trình Phát triển Chính thức (Official SDLC)</span>
+          <h3>Ý tưởng đã chốt → AI Phân tích Thiết kế & Lập Kế hoạch chuẩn</h3>
+          <ol class="wf-list" style="margin-top:8px">
+            <li><strong>Nạp bản Ý tưởng đã chốt vào Project chính thức</strong> trên Cây Dự án.</li>
+            <li><strong>AI BA & SA Bot:</strong> Tự động sinh bộ thiết kế chuẩn quy trình (BRD/PRD, Chức năng + AC, Wireframe, Swimlane, Kiến trúc 4 tầng, ERD) → <strong>Con người duyệt Thiết kế</strong>.</li>
+            <li><strong>AI PM Bot:</strong> Tự động lập kế hoạch, chia Sprint, Đầu việc, Phụ thuộc & vẽ Biểu đồ Gantt → <strong>Con người duyệt Kế hoạch</strong>.</li>
+            <li><strong>Phát triển, UAT & Nghiệm thu:</strong> AI QA Bot sinh Test Case theo AC, phân loại phản hồi 5 nhãn và theo dõi đến khi <strong>Con người ký Bàn giao V1</strong>.</li>
+          </ol>
+        </div>
+      </div>
+
+      <div class="grid-4">
+        <div class="card" style="border-top:3px solid #7c3aed">
+          <span class="badge b-purple" style="margin-bottom:6px">AI Bot 1 • Ideation</span>
+          <h3>Trình bày & Tổng hợp</h3>
+          <p>Đọc bản ý tưởng nạp vào → dựng hồ sơ trực quan cho KH/Đối tác và gom góp ý trả về cho Công nghệ.</p>
+        </div>
+        <div class="card" style="border-top:3px solid #2563eb">
+          <span class="badge b-blue" style="margin-bottom:6px">AI Bot 2 • BA & SA</span>
+          <h3>Phân tích & Thiết kế</h3>
+          <p>Sinh BRD, Chức năng + AC, Wireframe, Sơ đồ Swimlane, Kiến trúc & ERD theo chuẩn quy trình kỹ thuật.</p>
+        </div>
+        <div class="card" style="border-top:3px solid #059669">
+          <span class="badge b-green" style="margin-bottom:6px">AI Bot 3 • PM</span>
+          <h3>Kế hoạch & Gantt</h3>
+          <p>Chia Sprint, Đầu việc, Phụ thuộc, tự vẽ Gantt, theo dõi SLA và tổng hợp Báo cáo tuần cho Sếp.</p>
+        </div>
+        <div class="card" style="border-top:3px solid #d97706">
+          <span class="badge b-amber" style="margin-bottom:6px">AI Bot 4 • QA</span>
+          <h3>Kiểm thử & Nghiệm thu</h3>
+          <p>Sinh Test Case từ AC, phân loại phản hồi 5 nhãn (Lỗi V1 vs CR V2) và kiểm tra cổng ký bàn giao V1.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECTION 4: INTERACTIVE UI PROTOTYPE -->
+    <section id="giao-dien">
+      <span class="section-tag">4. Giao diện mẫu phân cấp Cấu trúc Cây (Interactive Demo)</span>
+      <h2 class="section-title">Cấu trúc cây: Toàn hệ thống → Từng Dự án (Môi trường riêng)</h2>
+      <p class="section-desc">
+        Mỗi dự án là một <strong>không gian làm việc độc lập</strong>. Khi bấm vào một dự án ở thanh bên trái, cây thư mục con sẽ mở ra đầy đủ: <em>Tổng quan & Trạng thái, Nhân sự, Tài liệu, Công việc, Kiểm thử UAT, Phiên bản & CR, Báo cáo & Lịch sử</em> của riêng dự án đó.
+      </p>
+
+      <div class="proto-controls">
+        <div style="font-size:13.5px; color:var(--muted)">
+          <strong>Thử tương tác:</strong> Bấm mở/đóng các dự án (<code>PRJ-01</code>, <code>PRJ-02</code>, <code>PRJ-04</code>) ở cây bên trái để thấy môi trường riêng của từng dự án.
+        </div>
+        <div class="role-switcher" id="roleSwitcher">
+          <button class="role-btn active" data-role="manager">Ban quản lý</button>
+          <button class="role-btn" data-role="tech">Phòng Công nghệ</button>
+          <button class="role-btn" data-role="dept">Phòng ban đối tác</button>
+        </div>
+      </div>
+
+      <div class="app-frame">
+        <div class="browser-bar">
+          <div class="dots"><span class="dot r"></span><span class="dot y"></span><span class="dot g"></span></div>
+          <div class="url-bar" id="mockUrl">https://qlda.noibo.vn/admin/dashboard</div>
+        </div>
+
+        <div class="app-body">
+          <!-- Hierarchical Tree Sidebar -->
+          <aside class="app-sidebar">
+            <div class="sb-logo">
+              <span>QLDA Portal</span>
+              <span class="badge b-blue" style="font-size:10px">Tree UI</span>
+            </div>
+
+            <div class="sb-section">Toàn hệ thống</div>
+            <button class="sb-item active" id="nav-global-dashboard" onclick="openGlobal('dashboard')">
+              <span>Dashboard Tổng quan</span>
+            </button>
+            <button class="sb-item" id="nav-global-mytasks" onclick="openGlobal('mytasks')">
+              <span>Việc của tôi</span>
+              <span class="sb-count" id="myTasksCount">0</span>
+            </button>
+            <button class="sb-item" id="nav-global-intake" onclick="openGlobal('intake')">
+              <span>Tiếp nhận Yêu cầu KH</span>
+              <span class="sb-count" id="intakeCount">2</span>
+            </button>
+            <button class="sb-item" id="nav-global-projects" onclick="openGlobal('projects')">
+              <span>Danh sách Dự án</span>
+              <span class="sb-count" id="projCount">3</span>
+            </button>
+
+            <div class="sb-section">Cây Dự án (Môi trường riêng)</div>
+            <div id="projectTree"></div>
+
+            <div class="sb-user" id="sbUser">
+              <strong>Nguyễn Minh Tuấn</strong>
+              Vai trò: Ban quản lý
+            </div>
+          </aside>
+
+          <!-- Main Dynamic Workspace -->
+          <div class="app-main">
+            <div class="breadcrumb" id="breadcrumb">Toàn hệ thống / <strong>Dashboard Tổng quan</strong></div>
+            <div class="role-banner" id="roleBanner">
+              <strong>Góc nhìn Ban quản lý:</strong> Hiển thị toàn bộ dự án công ty, cảnh báo điểm nghẽn đang chờ từng bên và danh sách việc cần phê duyệt.
+            </div>
+            <div id="workspaceContent"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECTION 5: 8 RULES & 8 KPIs -->
+    <section id="quy-tac">
+      <span class="section-tag">5. Quản trị vận hành & Đo lường hiệu quả</span>
+      <h2 class="section-title">8 Quy tắc vận hành & 8 Chỉ số quản lý (KPIs)</h2>
+      <p class="section-desc">
+        Phần mềm chỉ thực sự thay đổi cách làm việc khi đi kèm quy tắc vận hành thống nhất và bộ chỉ số đo lường công bằng giữa các phòng ban.
+      </p>
+
+      <div class="grid-2" style="margin-bottom:20px">
+        <div class="card">
+          <h3>8 Quy tắc vận hành tích hợp vào hệ thống</h3>
+          <table style="margin-top:10px">
+            <thead><tr><th>#</th><th>Quy tắc</th><th>Mục đích</th></tr></thead>
+            <tbody>
+              <tr><td>1</td><td>Mọi yêu cầu công nghệ phải ghi nhận trên hệ thống</td><td>Tránh thất lạc yêu cầu</td></tr>
+              <tr><td>2</td><td>Mọi dự án phải có đầu mối hai phía</td><td>Tránh đùn đẩy trách nhiệm</td></tr>
+              <tr><td>3</td><td>Xác định phạm vi trước khi phát triển</td><td>Tránh làm đi làm lại</td></tr>
+              <tr><td>4</td><td>Mọi giai đoạn có đầu ra và thời hạn</td><td>Tránh kéo dài vô hạn</td></tr>
+              <tr><td>5</td><td>Tài liệu quan trọng phải được xác nhận</td><td>Đảm bảo hiểu giống nhau</td></tr>
+              <tr><td>6</td><td>Yêu cầu phát sinh phải qua Change Request</td><td>Kiểm soát phạm vi</td></tr>
+              <tr><td>7</td><td>Kiểm thử & nghiệm thu có thời hạn phản hồi</td><td>Tránh chờ đợi lẫn nhau</td></tr>
+              <tr><td>8</td><td>Mỗi dự án có phiên bản bàn giao cụ thể</td><td>Chuyển sang dự án mới</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="card">
+          <h3>8 Chỉ số quản lý & Báo cáo tuần tự động</h3>
+          <table style="margin-top:10px">
+            <thead><tr><th>Chỉ số (KPI)</th><th>Ý nghĩa đo lường</th></tr></thead>
+            <tbody>
+              <tr><td><strong>Thời gian hoàn thành dự án</strong></td><td>Từ lúc tiếp nhận đến khi bàn giao</td></tr>
+              <tr><td><strong>Tỷ lệ hoàn thành đúng hạn</strong></td><td>Khả năng thực hiện kế hoạch</td></tr>
+              <tr><td><strong>Thời gian chờ Phòng ban</strong></td><td>Đo mức độ phối hợp & phản hồi</td></tr>
+              <tr><td><strong>Thời gian chờ Công nghệ</strong></td><td>Đo khả năng đáp ứng đội kỹ thuật</td></tr>
+              <tr><td><strong>Tỷ lệ yêu cầu thay đổi (CR)</strong></td><td>Đánh giá chất lượng phân tích ban đầu</td></tr>
+              <tr><td><strong>Tỷ lệ lỗi khi nghiệm thu</strong></td><td>Đánh giá chất lượng sản phẩm</td></tr>
+              <tr><td><strong>Tỷ lệ đưa vào sử dụng</strong></td><td>Đánh giá giá trị thực tế mang lại</td></tr>
+              <tr><td><strong>Số dự án đang triển khai</strong></td><td>Kiểm soát tải nguồn lực</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="grid-3">
+        <div class="card" style="border-left:4px solid var(--primary)">
+          <h3>Không đồng nhất Tech Done = Project Done</h3>
+          <p>Công nghệ làm xong nhưng phòng ban chưa UAT thì dự án chưa hoàn tất; ngược lại, phòng ban chậm phản hồi sẽ hiển thị rõ là <strong>Chờ phòng ban</strong>.</p>
+        </div>
+        <div class="card" style="border-left:4px solid var(--warning)">
+          <h3>Không để dự án chạy vô thời hạn</h3>
+          <p>Mỗi dự án có mốc đánh giá lại. Nếu kéo dài phải xác định nguyên nhân, điều chỉnh phạm vi hoặc xin quyết định từ Ban quản lý.</p>
+        </div>
+        <div class="card" style="border-left:4px solid var(--success)">
+          <h3>Đo bằng giá trị sử dụng thực tế</h3>
+          <p>Không lấy số lượng task hoàn thành làm thước đo duy nhất — mục tiêu cuối cùng là sản phẩm giải quyết được bài toán nghiệp vụ.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECTION 6: ARCHITECTURE & 1-DAY SPRINT ROADMAP -->
+    <section id="kien-truc">
+      <span class="section-tag">6. Kiến trúc, Lộ trình & Giới hạn phạm vi</span>
+      <h2 class="section-title">Công nghệ triển khai nhanh (1 ngày ra MVP) & Lộ trình 3 giai đoạn</h2>
+      <p class="section-desc">
+        Tận dụng hệ sinh thái <strong>Laravel + Filament + MySQL</strong> và AI Coding để triển khai nhanh MVP chạy thật trong 1 ngày, sau đó mở rộng theo thực tế sử dụng.
+      </p>
+
+      <div class="grid-3" style="margin-bottom:20px">
+        <div class="card">
+          <span class="badge b-blue" style="margin-bottom:10px">Giai đoạn 1 • MVP (Sprint 1 ngày)</span>
+          <h3>Vận hành được ngay</h3>
+          <p>Đăng nhập, phân quyền 4 nhóm, Dashboard tổng quan, cây dự án, đầu mối 2 phía, công việc & thời gian chờ, tài liệu & xác nhận, UAT/lỗi cơ bản, Audit Log.</p>
+        </div>
+        <div class="card">
+          <span class="badge b-purple" style="margin-bottom:10px">Giai đoạn 2 • Hoàn chỉnh quy trình</span>
+          <h3>Kiểm soát chất lượng</h3>
+          <p>Quản lý phiên bản bàn giao nâng cao, Change Request đầy đủ, mẫu tài liệu/mẫu dự án, báo cáo thời gian chờ tự động, nhắc việc quá hạn.</p>
+        </div>
+        <div class="card">
+          <span class="badge b-green" style="margin-bottom:10px">Giai đoạn 3 • Tối ưu & AI</span>
+          <h3>Tự động hóa quản trị</h3>
+          <p>Báo cáo tuần tự động cho Ban quản lý, AI hỗ trợ tổng hợp yêu cầu & sinh tài liệu phân tích (BRD/PRD), AI cảnh báo sớm dự án có nguy cơ trễ.</p>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>Những gì KHÔNG xây dựng ở thời điểm hiện tại (Giữ gọn để ra mắt nhanh)</h3>
+        <p style="margin-bottom:10px">Không biến hệ thống thành Jira/ClickUp hay ERP cồng kềnh. Các hạng mục sau chủ động loại khỏi giai đoạn đầu:</p>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <span class="badge b-gray">✕ Chat nội bộ riêng (trùng Zalo)</span>
+          <span class="badge b-gray">✕ Chấm công / Quản lý nhân sự</span>
+          <span class="badge b-gray">✕ Quản lý tài chính / Ngân sách phức tạp</span>
+          <span class="badge b-gray">✕ Gantt Chart nâng cao</span>
+          <span class="badge b-gray">✕ Microservices / Kubernetes</span>
+          <span class="badge b-gray">✕ AI tự động điều hành dự án</span>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <footer>
+    Tài liệu Thiết kế Hệ thống QLDA Công nghệ • Nguồn đặc tả: <code>dac-ta-MVP-quan-ly-du-an-cong-nghe.md</code>
+  </footer>
+
+  <div class="toast" id="toast"></div>
+  <div class="modal-backdrop" id="modalBackdrop" onclick="if(event.target===this) closeModal()">
+    <div class="modal-box">
+      <div class="modal-head">
+        <span id="modalTitle">Báo cáo</span>
+        <button class="btn btn-outline btn-sm" onclick="closeModal()">Đóng ✕</button>
+      </div>
+      <div class="modal-body" id="modalBody"></div>
+      <div class="modal-foot" id="modalFoot"></div>
+    </div>
+  </div>
+
+  <script>
+    // 7-stage workflow data
+    const stages = [
+      {
+        num: "Giai đoạn 1",
+        name: "Tiếp nhận yêu cầu",
+        steps: [
+          "Phòng ban tạo yêu cầu mới, mô tả vấn đề và mục tiêu mong muốn.",
+          "Chỉ định rõ đầu mối phía phòng ban yêu cầu.",
+          "Phòng Công nghệ tiếp nhận và phân công người phụ trách."
+        ],
+        owner: "Phòng ban yêu cầu + Quản trị Công nghệ",
+        output: "Yêu cầu được ghi nhận trên hệ thống, có đủ đầu mối 2 phía và mức ưu tiên.",
+        gate: "Có đủ 2 đầu mối chịu trách nhiệm."
+      },
+      {
+        num: "Giai đoạn 2",
+        name: "Phân tích & Chốt phạm vi",
+        steps: [
+          "Công nghệ trao đổi làm rõ người dùng, quy trình hiện tại và kết quả mong muốn.",
+          "Xác định rõ chức năng LÀM và chức năng CHƯA LÀM trong V1.",
+          "Xây dựng tiêu chí nghiệm thu và gửi phòng ban xác nhận trên hệ thống."
+        ],
+        owner: "Thành viên Công nghệ + Đầu mối Phòng ban",
+        output: "Tài liệu Phân tích & Scope được xác nhận (Scope Freeze).",
+        gate: "Phạm vi và tiêu chí nghiệm thu đã được bấm Xác nhận."
+      },
+      {
+        num: "Giai đoạn 3",
+        name: "Thiết kế & Kế hoạch",
+        steps: [
+          "Công nghệ đề xuất giải pháp kỹ thuật.",
+          "Chia mốc công việc và lộ trình phiên bản (V1, V1.1, V2).",
+          "Phân công người thực hiện và thống nhất hạn bàn giao dự kiến."
+        ],
+        owner: "Phòng Công nghệ",
+        output: "Danh sách công việc, mốc bàn giao và lịch kiểm thử theo dõi được.",
+        gate: "Kế hoạch bàn giao V1 đã được thống nhất."
+      },
+      {
+        num: "Giai đoạn 4",
+        name: "Phát triển",
+        steps: [
+          "Công nghệ thực hiện các công việc theo kế hoạch.",
+          "Cập nhật tiến độ, trạng thái và bên đang chờ (nếu bị chặn).",
+          "Trình diễn bản dùng thử sớm theo từng mốc để tránh lệch hiểu biết."
+        ],
+        owner: "Thành viên Công nghệ",
+        output: "Sản phẩm hoàn thành các chức năng cốt lõi của phiên bản.",
+        gate: "Hoàn thành các công việc thuộc phạm vi V1."
+      },
+      {
+        num: "Giai đoạn 5",
+        name: "Kiểm thử & UAT",
+        steps: [
+          "Công nghệ tự kiểm thử kỹ thuật (Technical Testing) trước khi bàn giao.",
+          "Phòng ban kiểm thử nghiệp vụ thực tế (UAT) theo tiêu chí đã chốt, có hạn phản hồi.",
+          "Phân loại phản hồi thành 5 nhãn (không gộp lỗi và yêu cầu mới).",
+          "Sửa các lỗi thuộc phạm vi V1 và kiểm thử lại."
+        ],
+        owner: "Công nghệ (Tech Test) + Phòng ban (UAT)",
+        output: "Không còn lỗi nghiêm trọng và đáp ứng tiêu chí nghiệm thu bắt buộc.",
+        gate: "UAT đạt tiêu chí nghiệm thu V1."
+      },
+      {
+        num: "Giai đoạn 6",
+        name: "Nghiệm thu & Bàn giao",
+        steps: [
+          "Xác nhận các tiêu chí nghiệm thu trên hệ thống.",
+          "Ghi nhận người nghiệm thu, thời điểm và kết quả.",
+          "Bàn giao phiên bản V1 cùng tài liệu hướng dẫn sử dụng."
+        ],
+        owner: "Đầu mối Phòng ban + Công nghệ",
+        output: "Dự án chuyển trạng thái Đã bàn giao / Đang sử dụng.",
+        gate: "Biên bản nghiệm thu được xác nhận."
+      },
+      {
+        num: "Giai đoạn 7",
+        name: "Theo dõi & Cải tiến",
+        steps: [
+          "Thu thập phản hồi trong quá trình sử dụng thực tế.",
+          "Lỗi phát sinh xử lý ở V1.1; nhu cầu mới đưa vào Change Request hoặc V2.",
+          "Đóng dự án khi hoàn thành mục tiêu hoặc chuyển sang bảo trì."
+        ],
+        owner: "Cả hai phía + Ban quản lý (nếu duyệt CR lớn)",
+        output: "Lộ trình cải tiến rõ ràng, không làm kéo dài dự án vô hạn.",
+        gate: "Đóng dự án hoặc mở phiên bản tiếp theo."
+      }
+    ];
+
+    const wfBar = document.getElementById("wfBar");
+    const wfDetail = document.getElementById("wfDetail");
+
+    function renderWorkflow(idx) {
+      wfBar.innerHTML = stages.map((s, i) => `
+        <button class="wf-step ${i === idx ? 'active' : ''}" onclick="renderWorkflow(${i})">
+          <div class="wf-num">${s.num}</div>
+          <div class="wf-name">${s.name}</div>
+        </button>
+      `).join("");
+      const s = stages[idx];
+      wfDetail.innerHTML = `
+        <div>
+          <h3 style="font-size:18px;margin-bottom:10px">${s.num}: ${s.name}</h3>
+          <ul class="wf-list">${s.steps.map(x => `<li>${x}</li>`).join("")}</ul>
+        </div>
+        <div class="wf-meta-box">
+          <div><strong>Bên phụ trách:</strong> ${s.owner}</div>
+          <div><strong>Đầu ra chính:</strong> ${s.output}</div>
+          <div style="margin-bottom:0"><strong>Điều kiện chuyển bước:</strong> <span style="color:var(--primary);font-weight:600">${s.gate}</span></div>
+        </div>
+      `;
+    }
+    renderWorkflow(0);
+
+    // Global Intake Requests (Nhu cầu mới từ KH/Phòng ban -> Duyệt là tạo ngay 1 Dự án trên cây)
+    const intakeRequests = [
+      { id: "REQ-11", dept: "Phòng Marketing", title: "Tool tự động tổng hợp báo cáo quảng cáo Facebook/Google", problem: "Mỗi thứ 2 mất 4 giờ xuất file thủ công từ 3 kênh", owner: "Ngô Minh Khôi", status: "Chờ Công nghệ đánh giá", cls: "b-amber", pending: true },
+      { id: "REQ-12", dept: "Phòng Pháp chế", title: "Cảnh báo tự động hợp đồng sắp hết hạn trước 30 ngày", problem: "Dễ quên gia hạn hợp đồng nhà cung cấp", owner: "Lê Thu Hà", status: "Chờ Công nghệ đánh giá", cls: "b-amber", pending: true }
+    ];
+
+    let currentRole = "manager";
+
+    function getVisibleProjects() {
+      const all = Object.values(projectsData);
+      if (currentRole === "dept") return all.filter(p => p.dept === "Phòng Pháp chế" || (p.coDepts && p.coDepts.includes("Phòng Pháp chế")));
+      return all;
+    }
+
+    function getModulesForProject(p) {
+      if (p.template === "quick") {
+        return projectModules.filter(m => ["ideation", "overview", "schedule", "uat", "reports"].includes(m.id));
+      }
+      return projectModules;
+    }
+
+    // Hierarchical Project Data — Single Source of Truth (Tasks -> Kanban -> Gantt -> UAT -> Reports)
+    const projectsData = {
+      "PRJ-01": {
+        code: "PRJ-01",
+        name: "Trợ lý AI tra cứu hợp đồng",
+        dept: "Phòng Pháp chế",
+        coDepts: ["Ban Giám đốc"],
+        template: "standard",
+        onHold: false,
+        techLead: "Phạm Dũng",
+        deptLead: "Lê Thu Hà",
+        deadline: "28/12/2026",
+        stageIdx: 5,
+        status: "Đang kiểm thử (UAT)",
+        statusClass: "b-purple",
+        waiting: "Chờ Phòng Pháp chế (5 ngày)",
+        waitingClass: "b-red",
+        version: "V1.0",
+        swimlane: {
+          user: ["Tải hợp đồng PDF/Word lên kho Pháp chế", "Đặt câu hỏi tra cứu điều khoản bằng tiếng Việt", "Đối chiếu trích dẫn trang gốc & bấm Nghiệm thu"],
+          sys: ["OCR nhận diện chữ & tách từng điều khoản", "Tạo Vector Index & truy vấn AI có trích dẫn", "Ghi Audit Log & nhắc hạn UAT tự động sau 3 ngày"],
+          tech: ["Kiểm thử độ chính xác OCR & tốc độ phản hồi", "Sửa lỗi V1 (ST-05); chuyển yêu cầu mới sang CR V2"]
+        },
+        archCore: ["OCR Engine (PDF Scan)", "AI RAG & Vector Search", "RBAC Pháp chế & BGĐ"],
+        archStack: "Python FastAPI + LLM/RAG + Vector DB + MySQL",
+        why: {
+          problem: "Phòng Pháp chế có hơn 1.200 hợp đồng PDF/scan; mỗi lần rà soát điều khoản phạt hoặc gia hạn mất 2–3 giờ đọc tay.",
+          solution: "Xây dựng Trợ lý AI tự động OCR, tách điều khoản và cho phép hỏi đáp tiếng Việt có trích dẫn đúng số trang gốc.",
+          goal: "Rút thời gian tra cứu điều khoản từ 2 giờ xuống dưới 30 giây, giảm 100% rủi ro bỏ sót điều khoản phạt."
+        },
+        erd: [
+          { head: "contracts (1) ── (N) clauses", body: "id, contract_code, partner_name<br/>signed_date, expire_date, file_url" },
+          { head: "contract_clauses (1) ── (1) vectors", body: "id, contract_id, page_no<br/>clause_type, raw_text, embedding_id" },
+          { head: "search_queries (Lịch sử hỏi AI)", body: "id, user_id, question_text<br/>cited_clauses_json, created_at" },
+          { head: "access_policies (Phân quyền)", body: "id, contract_id, dept_id<br/>can_view, can_download" }
+        ],
+        comments: [
+          { author: "Lê Thu Hà (Pháp chế)", time: "15/12 10:20", tag: "Quyết định", text: "Thống nhất V1 chỉ cần tra cứu tiếng Việt & trích dẫn trang gốc; tính năng so sánh 2 hợp đồng chuyển sang V2." },
+          { author: "Phạm Dũng (Công nghệ)", time: "16/12 14:05", tag: "Trao đổi", text: "Đã ghi nhận lỗi PDF scan mờ (ISS-12), đang tối ưu bộ OCR trong ST-05, dự kiến xong 22/12." }
+        ],
+        uiApproved: false,
+        wireframe: {
+          title: "Màn hình chính: Tra cứu Hợp đồng AI (Dành cho Pháp chế)",
+          leftTitle: "1. Khu vực Tải file & Đặt câu hỏi",
+          leftBody: "[ + Tải file Hợp đồng PDF/Word ]<br/><br/><strong>Ô hỏi AI:</strong> \"Điều khoản phạt chậm giao hàng ở hợp đồng ABC là bao nhiêu %?\"<br/><br/><span class='badge b-blue'>Nút: Tra cứu ngay</span>",
+          rightTitle: "2. Kết quả AI & Trích dẫn trang gốc",
+          rightBody: "<strong>Trả lời:</strong> Phạt 0.5%/ngày chậm, tối đa 8% giá trị hợp đồng.<br/><br/><strong>Nguồn trích dẫn:</strong> <code>HD_ABC_2026.pdf — Điều 7.2, Trang 14</code> (Bấm để mở đúng trang gốc)."
+        },
+        scope: [
+          { id: "F-01", name: "Upload hợp đồng PDF/Word và tách điều khoản tự động", ac: "Nhận file ≤ 20MB; tách đúng ≥ 90% điều khoản trong ≤ 15 giây.", ver: "V1", uat: "passed" },
+          { id: "F-02", name: "Tra cứu điều khoản bằng tiếng Việt có trích dẫn trang gốc", ac: "Trả lời tiếng Việt trong ≤ 5 giây kèm link mở đúng số trang PDF.", ver: "V1", uat: "pending" },
+          { id: "F-03", name: "Phân quyền xem theo phòng Pháp chế & Ban giám đốc", ac: "Phòng ban khác không xem/tải được file hợp đồng của Pháp chế.", ver: "V1", uat: "pending" },
+          { id: "F-04", name: "So sánh 2 phiên bản hợp đồng (Chuyển sang V2)", ac: "Highlight khác biệt giữa 2 bản hợp đồng (Phạm vi V2).", ver: "V2", uat: "none" }
+        ],
+        members: [
+          { name: "Phạm Dũng", role: "Đầu mối Công nghệ (Tech Lead)", side: "Công nghệ", perm: "Toàn quyền dự án" },
+          { name: "Lê Thu Hà", role: "Đầu mối Phòng ban (UAT Owner)", side: "Pháp chế", perm: "Xác nhận Scope & Nghiệm thu" },
+          { name: "Nguyễn Hoàng Nam", role: "AI / Backend Developer", side: "Công nghệ", perm: "Thực hiện công việc & Tech Test" }
+        ],
+        items: [
+          { id: "ST-01", feature: "F-01", sprint: "Sprint 0", title: "Phân tích nghiệp vụ & Chốt Scope V1", assignee: "Lê Thu Hà", side: "Phòng ban", start: 1, end: 10, pts: 3, status: "done", dep: "" },
+          { id: "ST-02", feature: "F-01", sprint: "Sprint 1", title: "Xây dựng module Upload & Tách điều khoản PDF", assignee: "Nguyễn Hoàng Nam", side: "Công nghệ", start: 10, end: 14, pts: 5, status: "done", dep: "ST-01" },
+          { id: "ST-03", feature: "F-02", sprint: "Sprint 1", title: "Xây dựng AI tra cứu tiếng Việt & Tech Test", assignee: "Phạm Dũng", side: "Công nghệ", start: 11, end: 15, pts: 8, status: "review", dep: "ST-02" },
+          { id: "ST-04", feature: "F-02", sprint: "Sprint 2", title: "Kiểm thử UAT 15 kịch bản tra cứu (Trễ 2 ngày)", assignee: "Lê Thu Hà", side: "Phòng ban", start: 14, end: 19, pts: 5, status: "waiting", late: true, dep: "ST-03" },
+          { id: "ST-05", feature: "F-03", sprint: "Sprint 2", title: "Tối ưu OCR PDF scan mờ & Phân quyền", assignee: "Nguyễn Hoàng Nam", side: "Công nghệ", start: 16, end: 22, pts: 5, status: "doing", dep: "ST-04" },
+          { id: "ST-06", feature: "F-03", sprint: "Sprint 2", title: "Nghiệm thu tổng thể & Bàn giao V1", assignee: "Lê Thu Hà", side: "Phòng ban", start: 23, end: 27, pts: 3, status: "backlog", dep: "ST-05" }
+        ],
+        docs: [
+          { title: "Đặc tả Phạm vi & Tiêu chí nghiệm thu", type: "Scope", ver: "v1.2", approver: "Lê Thu Hà", status: "Đã xác nhận (10/12)", cls: "b-green", pending: false },
+          { title: "Hướng dẫn sử dụng bản V1.0", type: "User Guide", ver: "v1.0", approver: "Lê Thu Hà", status: "Chờ xác nhận (2 ngày)", cls: "b-amber", pending: true }
+        ],
+        uat: [
+          { id: "ISS-12", desc: "Không đọc được file PDF scan mờ (F-01)", label: "Lỗi nghiêm trọng", lCls: "b-red", action: "Đã tạo đầu việc ST-05 sửa ngay" },
+          { id: "ISS-13", desc: "Thiếu nút lọc theo năm ký (F-02)", label: "Thiếu yêu cầu đã thống nhất", lCls: "b-amber", action: "Bổ sung trong Sprint 2" },
+          { id: "ISS-14", desc: "Thêm tự động gửi email nhắc gia hạn hợp đồng", label: "Yêu cầu mới (ngoài Scope)", lCls: "b-purple", action: "Chuyển thành CR cho V2" }
+        ],
+        releases: [
+          { ver: "V1.0", desc: "F-01, F-02, F-03: Upload, Tra cứu AI & Phân quyền", st: "Đang UAT", cls: "b-purple" },
+          { ver: "V1.1", desc: "Sửa lỗi nhỏ & tối ưu UI", st: "Kế hoạch", cls: "b-gray" },
+          { ver: "V2.0", desc: "F-04: So sánh 2 hợp đồng + Nhắc gia hạn", st: "Backlog", cls: "b-gray" }
+        ],
+        crs: [
+          { id: "CR-08", desc: "Tích hợp đăng nhập SSO công ty", impact: "+3 ngày công", status: "Đã duyệt (V2)", pending: false }
+        ],
+        report: { waitTech: "2 ngày", waitDept: "5 ngày", overdue: 1 },
+        logs: [
+          "17/12 09:15 — Hệ thống cảnh báo ST-04 (UAT) quá hạn phản hồi 2 ngày (chờ Lê Thu Hà).",
+          "12/12 16:40 — Phạm Dũng hoàn tất ST-03 (Tech Test) & chuyển bản V1.0 sang UAT.",
+          "10/12 14:20 — Lê Thu Hà xác nhận tài liệu Phạm vi v1.2 (Scope Freeze)."
+        ]
+      },
+      "PRJ-02": {
+        code: "PRJ-02",
+        name: "Cổng quản lý đơn hàng B2B",
+        dept: "Phòng Kinh doanh",
+        coDepts: ["Phòng Kho", "Phòng Kế toán"],
+        template: "standard",
+        onHold: false,
+        techLead: "Nguyễn An",
+        deptLead: "Trần Quốc Bảo",
+        deadline: "15/01/2027",
+        stageIdx: 2,
+        status: "Chờ xác nhận yêu cầu",
+        statusClass: "b-amber",
+        waiting: "Chờ Phòng Kinh doanh (3 ngày)",
+        waitingClass: "b-amber",
+        version: "Chưa phát hành",
+        swimlane: {
+          user: ["Đại lý đăng nhập & tạo đơn đặt hàng B2B", "Phòng Kinh doanh duyệt giá & chiết khấu", "Theo dõi trạng thái giao vận & xác nhận UAT"],
+          sys: ["Kiểm tra tồn kho theo thời gian thực", "Đồng bộ đơn hàng sang hệ thống Kho & Kế toán", "Cảnh báo quá hạn xác nhận phạm vi / duyệt đơn"],
+          tech: ["Thiết kế API đồng bộ Kho & xử lý đơn lỗi", "Chốt Scope V1; đưa báo cáo chi nhánh sang CR-07"]
+        },
+        archCore: ["Cổng Đại lý B2B", "Warehouse Sync API", "Engine Chiết khấu & Công nợ"],
+        archStack: "Laravel + Livewire + MySQL + REST API Kho",
+        why: {
+          problem: "Đại lý đang đặt hàng qua Zalo/Excel rời rạc, nhân viên Kinh doanh phải nhập lại tay vào phần mềm kho nên hay lệch tồn kho.",
+          solution: "Xây dựng Cổng đặt hàng B2B cho đại lý tự lên đơn, tự động kiểm tra tồn kho và đồng bộ về kho nội bộ.",
+          goal: "Giảm 80% thời gian nhập đơn thủ công và triệt tiêu sai lệch số lượng giao hàng."
+        },
+        erd: [
+          { head: "dealers (Đại lý B2B)", body: "id, dealer_code, tier_level<br/>credit_limit, sales_owner_id" },
+          { head: "b2b_orders (1) ── (N) order_items", body: "id, dealer_id, status<br/>total_amount, discount_applied" },
+          { head: "warehouse_sync_logs", body: "id, order_id, erp_ref_code<br/>sync_status, synced_at" },
+          { head: "discount_rules (Chính sách giá)", body: "id, tier_level, min_qty<br/>discount_percent, valid_until" }
+        ],
+        comments: [
+          { author: "Nguyễn An (Công nghệ)", time: "14/12 11:05", tag: "Chờ xác nhận", text: "Đã gửi Tài liệu Phân tích B2B v1.0, nhờ anh Bảo xác nhận trước 18/12 để kịp khởi động Sprint 1." }
+        ],
+        uiApproved: false,
+        wireframe: {
+          title: "Màn hình chính: Cổng Đặt hàng Đại lý B2B",
+          leftTitle: "1. Giỏ hàng & Chiết khấu theo hạng đại lý",
+          leftBody: "<strong>Đại lý:</strong> Minh Phát (Hạng Vàng - CK 12%)<br/>• Sản phẩm A × 50 thùng (Còn kho: 240)<br/>• Sản phẩm B × 20 thùng (Còn kho: 85)<br/><br/><span class='badge b-green'>Nút: Gửi đơn về Kho</span>",
+          rightTitle: "2. Trạng thái đồng bộ Kho & Giao vận",
+          rightBody: "<strong>Mã đơn:</strong> B2B-2026-881<br/><strong>Trạng thái:</strong> Đã đồng bộ phần mềm kho ✓<br/><strong>Dự kiến giao:</strong> 19/12/2026"
+        },
+        scope: [
+          { id: "F-01", name: "Đại lý đăng nhập đặt hàng và theo dõi trạng thái giao hàng", ac: "Đại lý tạo đơn ≤ 2 phút, tự áp đúng mức chiết khấu theo hạng.", ver: "V1", uat: "none" },
+          { id: "F-02", name: "Đồng bộ đơn hàng về hệ thống kho nội bộ", ac: "Đơn duyệt xong tự đổ về ERP kho trong ≤ 10 giây, không lệch tồn.", ver: "V1", uat: "none" },
+          { id: "F-03", name: "Xuất báo cáo theo từng chi nhánh (Đang xin CR)", ac: "Xuất Excel doanh số theo chi nhánh (Phạm vi V2).", ver: "V2", uat: "none" }
+        ],
+        members: [
+          { name: "Nguyễn An", role: "Đầu mối Công nghệ", side: "Công nghệ", perm: "Toàn quyền dự án" },
+          { name: "Trần Quốc Bảo", role: "Đầu mối Phòng ban", side: "Kinh doanh", perm: "Xác nhận Scope & Nghiệm thu" }
+        ],
+        items: [
+          { id: "ST-01", feature: "F-01", sprint: "Sprint 0", title: "Khảo sát & Soạn tài liệu Phân tích B2B", assignee: "Nguyễn An", side: "Công nghệ", start: 5, end: 13, pts: 5, status: "done", dep: "" },
+          { id: "ST-02", feature: "F-01", sprint: "Sprint 0", title: "Xác nhận tài liệu phạm vi V1", assignee: "Trần Quốc Bảo", side: "Phòng ban", start: 14, end: 18, pts: 2, status: "waiting", dep: "ST-01" },
+          { id: "ST-03", feature: "F-02", sprint: "Sprint 1", title: "Thiết kế CSDL & API đồng bộ kho", assignee: "Nguyễn An", side: "Công nghệ", start: 19, end: 26, pts: 8, status: "backlog", dep: "ST-02" }
+        ],
+        docs: [
+          { title: "Tài liệu Phân tích Nghiệp vụ B2B", type: "Business Analysis", ver: "v1.0", approver: "Trần Quốc Bảo", status: "Chờ xác nhận (3 ngày)", cls: "b-amber", pending: true }
+        ],
+        uat: [
+          { id: "—", desc: "Dự án đang ở Giai đoạn 2 (Chờ chốt phạm vi), chưa mở UAT.", label: "Chưa mở UAT", lCls: "b-gray", action: "Mở ở Sprint 2" }
+        ],
+        releases: [
+          { ver: "V1.0", desc: "F-01, F-02: Đặt hàng & đồng bộ kho", st: "Chờ chốt Scope", cls: "b-amber" }
+        ],
+        crs: [
+          { id: "CR-07", desc: "Bổ sung xuất báo cáo theo chi nhánh", impact: "+5 ngày công", status: "Chờ Ban quản lý duyệt", pending: true }
+        ],
+        report: { waitTech: "1 ngày", waitDept: "3 ngày", overdue: 0 },
+        logs: [
+          "14/12 11:00 — Nguyễn An gửi Tài liệu Phân tích v1.0 chờ Trần Quốc Bảo xác nhận.",
+          "11/12 09:30 — Phòng Kinh doanh tạo yêu cầu dự án PRJ-02."
+        ]
+      },
+      "PRJ-04": {
+        code: "PRJ-04",
+        name: "Tự động hóa đối soát công nợ",
+        dept: "Phòng Kế toán",
+        coDepts: [],
+        template: "quick",
+        onHold: false,
+        techLead: "Phạm Dũng",
+        deptLead: "Đỗ Lan Hương",
+        deadline: "05/01/2027",
+        stageIdx: 4,
+        status: "Đang phát triển",
+        statusClass: "b-blue",
+        waiting: "Chờ Bên thứ ba (4 ngày)",
+        waitingClass: "b-purple",
+        version: "Đang làm V1",
+        swimlane: {
+          user: ["Kế toán tải file sao kê ngân hàng cuối ngày", "Rà soát danh sách giao dịch lệch số tiền", "Xác nhận bút toán khớp & nghiệm thu đối soát"],
+          sys: ["Parse tự động sao kê Vietcombank / Techcombank", "Khớp tự động mã hóa đơn & đánh dấu giao dịch lệch", "Lưu vết đối soát (Audit Log) không thể sửa/xóa"],
+          tech: ["Xây dựng bộ đọc sao kê & kết nối API ngân hàng", "Xử lý điểm chặn cấp API sandbox từ ngân hàng"]
+        },
+        archCore: ["Bank Statement Parser", "Invoice Matching Engine", "Audit Ledger & Export Excel"],
+        archStack: "Laravel + Queue Worker + MySQL + Bank API",
+        why: {
+          problem: "Cuối ngày Kế toán phải dò tay từng dòng sao kê ngân hàng để khớp mã hóa đơn, tốn 3 tiếng/ngày và dễ sót giao dịch lệch.",
+          solution: "Công cụ đọc tự động file sao kê / API ngân hàng, khớp công nợ theo mã hóa đơn và bật cảnh báo giao dịch lệch tiền.",
+          goal: "Tự động hóa 90% bút toán đối soát hằng ngày và xuất báo cáo công nợ chuẩn xác tức thì."
+        },
+        erd: [
+          { head: "bank_statements (Sao kê)", body: "id, bank_code, tx_ref<br/>amount, description, tx_date" },
+          { head: "invoices (Hóa đơn công nợ)", body: "id, invoice_no, customer_id<br/>amount_due, paid_status" },
+          { head: "reconciliations (Khớp đối soát)", body: "id, statement_id, invoice_id<br/>matched_amount, diff_amount" },
+          { head: "discrepancy_alerts (Cảnh báo lệch)", body: "id, reconciliation_id, reason<br/>resolved_by, resolved_at" }
+        ],
+        comments: [
+          { author: "Đỗ Lan Hương (Kế toán)", time: "13/12 15:10", tag: "Bị chặn", text: "Phía ngân hàng hẹn đầu tuần sau mới cấp tài khoản API sandbox, tạm thời test bằng file Excel sao kê." }
+        ],
+        uiApproved: true,
+        wireframe: {
+          title: "Màn hình chính: Đối soát Sao kê Ngân hàng & Hóa đơn",
+          leftTitle: "1. Tải Sao kê & Khớp tự động",
+          leftBody: "[ + Tải file sao kê VCB / TCB ]<br/><br/>• Đã khớp tự động: <strong>142 / 148 giao dịch</strong><br/>• Cần kiểm tra lệch tiền: <strong style='color:#dc2626'>6 giao dịch</strong>",
+          rightTitle: "2. Danh sách Cảnh báo lệch tiền",
+          rightBody: "<strong>HD-902:</strong> Sao kê 45.000.000đ vs Hóa đơn 45.500.000đ (Lệch 500k)<br/><br/><span class='badge b-amber'>Nút: Xác nhận bút toán lệch</span>"
+        },
+        scope: [
+          { id: "F-01", name: "Tự động đọc sao kê ngân hàng và khớp công nợ theo mã hóa đơn", ac: "Đọc chuẩn sao kê VCB & TCB; khớp đúng ≥ 95% giao dịch có mã HD.", ver: "V1", uat: "none" },
+          { id: "F-02", name: "Cảnh báo giao dịch lệch số tiền cần kế toán kiểm tra", ac: "Tô đỏ mọi giao dịch lệch ≥ 1.000đ và cho xuất Excel xử lý.", ver: "V1", uat: "none" }
+        ],
+        members: [
+          { name: "Phạm Dũng", role: "Đầu mối Công nghệ", side: "Công nghệ", perm: "Toàn quyền dự án" },
+          { name: "Đỗ Lan Hương", role: "Đầu mối Phòng ban", side: "Kế toán", perm: "Xác nhận Scope & Nghiệm thu" }
+        ],
+        items: [
+          { id: "ST-01", feature: "F-01", sprint: "Sprint 0", title: "Chốt quy tắc khớp sao kê ngân hàng", assignee: "Đỗ Lan Hương", side: "Phòng ban", start: 2, end: 8, pts: 3, status: "done", dep: "" },
+          { id: "ST-02", feature: "F-01", sprint: "Sprint 1", title: "Xây dựng API đồng bộ hóa đơn kế toán", assignee: "Phạm Dũng", side: "Công nghệ", start: 9, end: 20, pts: 8, status: "doing", dep: "ST-01" },
+          { id: "ST-03", feature: "F-02", sprint: "Sprint 1", title: "Cấp tài khoản API ngân hàng (Chờ đối tác)", assignee: "Đỗ Lan Hương", side: "Phòng ban", start: 13, end: 18, pts: 2, status: "blocked", late: true, dep: "ST-01" }
+        ],
+        docs: [
+          { title: "Phạm vi & Quy tắc khớp sao kê", type: "Scope", ver: "v1.1", approver: "Đỗ Lan Hương", status: "Đã xác nhận (08/12)", cls: "b-green", pending: false }
+        ],
+        uat: [
+          { id: "—", desc: "Đang hoàn thiện Sprint 1 & Tech Testing nội bộ.", label: "Đang Tech Test", lCls: "b-blue", action: "Dự kiến UAT 26/12" }
+        ],
+        releases: [
+          { ver: "V1.0", desc: "Đối soát tự động 2 ngân hàng chính", st: "Đang phát triển", cls: "b-blue" }
+        ],
+        crs: [],
+        report: { waitTech: "2 ngày", waitDept: "0 ngày", overdue: 0 },
+        logs: [
+          "13/12 15:00 — Ghi nhận điểm chặn ST-03: Chờ ngân hàng cấp API sandbox (4 ngày).",
+          "08/12 10:15 — Đỗ Lan Hương xác nhận Phạm vi v1.1."
+        ]
+      }
+    };
+
+    function calcProjectProgress(p) {
+      if (!p.items.length) return 0;
+      const weights = { backlog: 0, doing: 0.4, review: 0.8, waiting: 0.6, blocked: 0.2, done: 1 };
+      const sum = p.items.reduce((acc, i) => acc + (weights[i.status] ?? 0), 0);
+      return Math.round((sum / p.items.length) * 100);
+    }
+
+    const TASK_STATUS_LABEL = {
+      backlog: "Cần làm (Backlog)",
+      doing: "Đang làm",
+      review: "Chờ Review / Tech Test",
+      waiting: "Chờ phản hồi",
+      blocked: "Bị chặn (Blocked)",
+      done: "Hoàn thành (Done)"
+    };
+
+    const projectModules = [
+      { id: "ideation", label: "0. Ý tưởng & Trình bày AI" },
+      { id: "overview", label: "1. Tổng quan & Chức năng" },
+      { id: "design", label: "2. Phân tích, Sơ đồ & Kiến trúc" },
+      { id: "schedule", label: "3. Đầu việc, Phân công & Gantt" },
+      { id: "uat", label: "4. Kiểm thử & Nghiệm thu" },
+      { id: "releases", label: "5. Phiên bản & Change Req" },
+      { id: "reports", label: "6. Báo cáo & Lịch sử" }
+    ];
+
+    function ensureProjectIdea(p) {
+      if (!p.idea) {
+        p.idea = {
+          version: p.stageIdx >= 3 ? 2 : 1,
+          rawIdea: p.why.solution,
+          preset: "partner", // executive | partner | tech | uat
+          activeBlocks: ["before_after", "journey", "wireframe", "features"],
+          aiPitch: {
+            goal: p.why.goal,
+            features: p.scope.map(f => `${f.id} (${f.ver}): ${f.name}`),
+            howToUse: `1. ${p.swimlane.user[0]} → 2. ${p.swimlane.sys[0]} → 3. ${p.swimlane.user[1]}`
+          },
+          feedbacks: [
+            { author: `${p.deptLead} (${p.dept})`, time: "Trước khi chốt", text: `Cần đảm bảo giao diện đơn giản và bám sát tiêu chí nghiệp vụ của ${p.dept}.` }
+          ],
+          aiSummary: `AI Bot đã tổng hợp ý kiến từ ${p.dept} & Ban quản lý để đội Công nghệ tinh chỉnh trước khi vào quy trình chính thức.`,
+          approved: p.stageIdx >= 3
+        };
+      }
+      return p.idea;
+    }
+
+    const AI_PRESETS = {
+      executive: { label: "Trình bày Ban Giám đốc (ROI & Mốc)", blocks: ["before_after", "features", "risks"] },
+      partner:   { label: "Trình bày Đối tác / KH (Trực quan & UX)", blocks: ["before_after", "journey", "wireframe", "features"] },
+      tech:      { label: "Trình bày Kỹ thuật (Kiến trúc & ERD)", blocks: ["journey", "arch", "risks"] },
+      uat:       { label: "Trình bày Nghiệm thu (AC & V1/V2)", blocks: ["features", "wireframe", "risks"] }
+    };
+
+    const AI_BLOCK_CATALOG = [
+      { id: "before_after", label: "So sánh Trước vs Sau (ROI)" },
+      { id: "journey", label: "Hành trình sử dụng" },
+      { id: "wireframe", label: "Giao diện mẫu (Wireframe)" },
+      { id: "features", label: "Ma trận Chức năng V1/V2" },
+      { id: "arch", label: "Kiến trúc & Dữ liệu" },
+      { id: "risks", label: "Rủi ro & Điểm cần chốt" }
+    ];
+
+    function renderAiDynamicBlock(p, blkId) {
+      if (blkId === "before_after") {
+        return `
+          <div class="ai-canvas-block" style="border-left-color:#059669">
+            <h4><span>So sánh Trước vs Sau & Giá trị mang lại (ROI)</span><span class="badge b-green">Block: Before/After</span></h4>
+            <div class="ba-compare">
+              <div class="ba-col before"><strong>Trước khi có hệ thống:</strong><br/>${p.why.problem}</div>
+              <div class="ba-col after"><strong>Sau khi đưa vào sử dụng (${p.version}):</strong><br/>${p.why.goal}</div>
+            </div>
+          </div>
+        `;
+      }
+      if (blkId === "journey") {
+        return `
+          <div class="ai-canvas-block" style="border-left-color:#2563eb">
+            <h4><span>Hành trình Người dùng thực tế (${p.dept})</span><span class="badge b-blue">Block: User Journey</span></h4>
+            <div class="flow-diagram" style="margin:6px 0 0">
+              <div class="flow-node"><div class="fn-step">Bước 1</div><div class="fn-title">Đầu vào</div><div class="fn-desc">${p.swimlane.user[0]}</div></div>
+              <div class="flow-arrow">→</div>
+              <div class="flow-node"><div class="fn-step">Bước 2 (Tự động)</div><div class="fn-title">Hệ thống xử lý</div><div class="fn-desc">${p.swimlane.sys[0]}</div></div>
+              <div class="flow-arrow">→</div>
+              <div class="flow-node"><div class="fn-step">Bước 3</div><div class="fn-title">Kết quả nhận được</div><div class="fn-desc">${p.swimlane.user[1]}</div></div>
+            </div>
+          </div>
+        `;
+      }
+      if (blkId === "wireframe") {
+        const wf = p.wireframe || { title: p.name, leftTitle: "Đầu vào", leftBody: p.why.solution, rightTitle: "Đầu ra", rightBody: p.why.goal };
+        return `
+          <div class="ai-canvas-block" style="border-left-color:#7c3aed">
+            <h4><span>Minh họa Giao diện thực tế (Wireframe)</span><span class="badge b-purple">Block: UI Preview</span></h4>
+            <div class="wf-mock" style="margin-top:4px">
+              <div class="wf-mock-bar"><span>${wf.title}</span><span class="badge b-blue">Bản mẫu V1</span></div>
+              <div class="wf-mock-grid">
+                <div class="wf-mock-pane"><strong style="display:block;color:var(--text);margin-bottom:4px">${wf.leftTitle}</strong>${wf.leftBody}</div>
+                <div class="wf-mock-pane"><strong style="display:block;color:var(--text);margin-bottom:4px">${wf.rightTitle}</strong>${wf.rightBody}</div>
+              </div>
+            </div>
+          </div>
+        `;
+      }
+      if (blkId === "features") {
+        return `
+          <div class="ai-canvas-block" style="border-left-color:#0284c7">
+            <h4><span>Phạm vi Chức năng & Tiêu chí đạt (V1 vs V2)</span><span class="badge b-blue">Block: Feature Matrix</span></h4>
+            <table>
+              <thead><tr><th>Mã</th><th>Tính năng</th><th>Tiêu chí đạt (AC)</th><th>Phiên bản</th></tr></thead>
+              <tbody>${p.scope.map(f => `<tr><td><strong>${f.id}</strong></td><td>${f.name}</td><td style="font-size:11.5px;color:var(--subtle)">${f.ac || 'Theo phạm vi V1'}</td><td><span class="badge ${f.ver === 'V1' ? 'b-blue' : 'b-gray'}">${f.ver}</span></td></tr>`).join("")}</tbody>
+            </table>
+          </div>
+        `;
+      }
+      if (blkId === "arch") {
+        return `
+          <div class="ai-canvas-block" style="border-left-color:#0f172a">
+            <h4><span>Kiến trúc lõi & Dữ liệu (${p.archStack || 'Laravel + MySQL'})</span><span class="badge b-gray">Block: Tech Arch</span></h4>
+            <div class="arch-boxes" style="margin-bottom:8px">${p.archCore.map(c => `<span class="arch-box" style="background:var(--primary-soft);border-color:#93c5fd">${c}</span>`).join("")}</div>
+            <p style="font-size:12px;color:var(--muted)">Các cụm bảng dữ liệu chính: <strong>${p.erd.map(e => e.head.split(' ')[0]).join(', ')}</strong>.</p>
+          </div>
+        `;
+      }
+      return `
+        <div class="ai-canvas-block" style="border-left-color:#d97706">
+          <h4><span>Rủi ro, Giới hạn V1 & Điểm cần các bên chốt</span><span class="badge b-amber">Block: Decision Gate</span></h4>
+          <ul class="wf-list">
+            <li><strong>Mốc bàn giao V1:</strong> ${p.deadline} (Đầu mối 2 phía: ${p.techLead} & ${p.deptLead}).</li>
+            <li><strong>Nguyên tắc tránh kéo dài:</strong> Các tính năng V2 không chặn việc bàn giao V1; phát sinh mới đi qua Change Request.</li>
+            <li><strong>Cam kết phối hợp:</strong> Phòng ${p.dept} phản hồi xác nhận trong 2 ngày và kiểm thử UAT trong 3 ngày.</li>
+          </ul>
+        </div>
+      `;
+    }
+
+    let expandedProject = "PRJ-01";
+    let taskSideFilter = "all"; // all | tech | dept
+    let activeView = { type: "global", id: "dashboard", projectId: null, moduleId: null, subTab: 0 };
+
+    function getMyTasks() {
+      const me = roleMeta[currentRole].name;
+      const visible = getVisibleProjects();
+      const rows = [];
+      visible.forEach(p => {
+        p.items.forEach((it, idx) => {
+          if (currentRole === "manager" ? it.status !== "done" : it.assignee === me) {
+            rows.push({ project: p, item: it, idx });
+          }
+        });
+      });
+      return rows;
+    }
+
+    function renderTree() {
+      const visible = getVisibleProjects();
+      document.getElementById("projCount").textContent = visible.length;
+      document.getElementById("intakeCount").textContent = intakeRequests.filter(r => r.pending).length;
+      document.getElementById("myTasksCount").textContent = getMyTasks().length;
+
+      const container = document.getElementById("projectTree");
+      container.innerHTML = visible.map(p => {
+        const isOpen = expandedProject === p.code;
+        const mods = getModulesForProject(p);
+        return `
+          <div class="tree-project">
+            <button class="tree-parent ${isOpen ? 'expanded' : ''}" onclick="toggleProject('${p.code}')">
+              <span><span class="tree-caret">${isOpen ? '▾' : '▸'}</span> ${p.code}: ${p.name.slice(0, 15)}…</span>
+              <span class="sb-count" style="font-size:9.5px">${p.template === 'quick' ? 'Nhanh' : 'Chuẩn'}</span>
+            </button>
+            <div class="tree-children ${isOpen ? 'open' : ''}">
+              ${mods.map(m => `
+                <button class="tree-child ${activeView.projectId === p.code && activeView.moduleId === m.id ? 'active' : ''}"
+                        onclick="openProjectModule('${p.code}', '${m.id}', 0)">
+                  <span>${m.label}</span>
+                </button>
+              `).join("")}
+            </div>
+          </div>
+        `;
+      }).join("");
+
+      document.getElementById("nav-global-dashboard").classList.toggle("active", activeView.type === "global" && activeView.id === "dashboard");
+      document.getElementById("nav-global-mytasks").classList.toggle("active", activeView.type === "global" && activeView.id === "mytasks");
+      document.getElementById("nav-global-intake").classList.toggle("active", activeView.type === "global" && activeView.id === "intake");
+      document.getElementById("nav-global-projects").classList.toggle("active", activeView.type === "global" && activeView.id === "projects");
+    }
+
+    function toggleProject(code) {
+      if (expandedProject === code) {
+        expandedProject = null;
+        renderTree();
+      } else {
+        expandedProject = code;
+        openProjectModule(code, "overview", 0);
+      }
+    }
+
+    function renderHorizontalTabs(code, modId, tabs, activeIdx) {
+      return `
+        <div class="h-tabs">
+          ${tabs.map((t, i) => `
+            <button class="h-tab ${i === activeIdx ? 'active' : ''}" onclick="openProjectModule('${code}', '${modId}', ${i})">
+              <span>${t.label}</span>
+              ${t.count !== undefined ? `<span class="h-tab-count">${t.count}</span>` : ''}
+            </button>
+          `).join("")}
+        </div>
+      `;
+    }
+
+    function openGlobal(id) {
+      activeView = { type: "global", id, projectId: null, moduleId: null, subTab: 0 };
+      renderTree();
+      const visible = getVisibleProjects();
+      const urlMap = { dashboard: "/admin/dashboard", mytasks: "/admin/my-tasks", intake: "/admin/intake-requests", projects: "/admin/projects" };
+      const titleMap = { dashboard: "Dashboard Tổng quan", mytasks: "Việc của tôi (Gom mọi dự án)", intake: "Tiếp nhận Yêu cầu KH", projects: "Danh sách Dự án" };
+      document.getElementById("mockUrl").textContent = "https://qlda.noibo.vn" + urlMap[id];
+      document.getElementById("breadcrumb").innerHTML = `Toàn hệ thống / <strong>${titleMap[id]}</strong>`;
+
+      const ws = document.getElementById("workspaceContent");
+      if (id === "dashboard") {
+        ws.innerHTML = `
+          <div class="screen-header">
+            <div>
+              <h3>Dashboard Tổng quan (${currentRole === 'dept' ? 'Phạm vi Phòng Pháp chế' : 'Toàn hệ thống'})</h3>
+              <p>Dữ liệu tự động lọc theo phân quyền vai trò — Bấm vào bất kỳ dự án nào để vào môi trường riêng</p>
+            </div>
+            <button class="btn btn-primary btn-sm" onclick="openWeeklyReportModal()">Xuất Báo cáo tuần</button>
+          </div>
+          <div class="kpi-row">
+            <div class="kpi-box"><div class="k-label">Dự án được xem</div><div class="k-val" style="color:var(--primary)">${visible.length}</div><div class="k-sub">${currentRole === 'dept' ? 'Chỉ dự án của Pháp chế' : 'Toàn công ty'}</div></div>
+            <div class="kpi-box"><div class="k-label">Yêu cầu chờ thẩm định</div><div class="k-val" style="color:var(--purple)">${intakeRequests.filter(r => r.pending).length}</div><div class="k-sub">Cổng Tiếp nhận (Intake)</div></div>
+            <div class="kpi-box"><div class="k-label">Đầu việc đang chờ</div><div class="k-val" style="color:var(--warning)">${visible.reduce((a, p) => a + p.items.filter(i => i.status === 'waiting').length, 0)}</div><div class="k-sub">Cảnh báo điểm nghẽn</div></div>
+            <div class="kpi-box"><div class="k-label">Tiến độ trung bình</div><div class="k-val" style="color:var(--success)">${Math.round(visible.reduce((a, p) => a + calcProjectProgress(p), 0) / visible.length)}%</div><div class="k-sub">Tính tự động từ đầu việc</div></div>
+          </div>
+          <div class="panel">
+            <div class="panel-title"><span>Điểm nghẽn & Trạng thái các dự án</span><span class="badge b-red">Theo dõi thời gian chờ</span></div>
+            <table>
+              <thead><tr><th>Dự án</th><th>Phòng ban</th><th>Tiến độ</th><th>Đang chờ bên nào</th><th></th></tr></thead>
+              <tbody>
+                ${visible.map(p => `
+                  <tr>
+                    <td><strong>${p.code}:</strong> ${p.name} <span class="badge b-gray" style="font-size:10px">${p.template === 'quick' ? 'Mẫu Nhanh' : 'Mẫu Chuẩn'}</span></td>
+                    <td>${p.dept}${p.coDepts && p.coDepts.length ? `<br/><span style="font-size:11px;color:var(--subtle)">Phối hợp: ${p.coDepts.join(', ')}</span>` : ''}</td>
+                    <td><strong>${calcProjectProgress(p)}%</strong></td>
+                    <td>${p.onHold ? '<span class="badge b-gray">Tạm dừng (Đóng băng SLA)</span>' : `<span class="badge ${p.waitingClass}">${p.waiting}</span>`}</td>
+                    <td style="white-space:nowrap">
+                      <button class="btn btn-outline btn-sm" onclick="sendReminder('${p.code}','${p.deptLead}')">Nhắc Zalo/Email</button>
+                      <button class="btn btn-primary btn-sm" onclick="openProjectModule('${p.code}','overview',0)">Vào →</button>
+                    </td>
+                  </tr>
+                `).join("")}
+              </tbody>
+            </table>
+          </div>
+        `;
+      } else if (id === "mytasks") {
+        const myRows = getMyTasks();
+        const me = roleMeta[currentRole].name;
+        const statusLabel = TASK_STATUS_LABEL;
+        ws.innerHTML = `
+          <div class="screen-header">
+            <div>
+              <h3>Việc của tôi — ${me} (${myRows.length} đầu việc)</h3>
+              <p>${currentRole === 'manager' ? 'Tổng hợp toàn bộ đầu việc chưa hoàn thành trên mọi dự án' : 'Gom toàn bộ đầu việc được giao cho bạn từ tất cả các dự án — không cần bấm vào từng dự án để tìm việc'}</p>
+            </div>
+          </div>
+          <div class="panel">
+            ${myRows.length ? `
+              <table>
+                <thead><tr><th>Dự án</th><th>Đầu việc & Chức năng</th><th>Thời gian</th><th>Trạng thái (Đổi nhanh)</th><th></th></tr></thead>
+                <tbody>
+                  ${myRows.map(r => `
+                    <tr>
+                      <td><strong>${r.project.code}</strong><br/><span style="font-size:11px;color:var(--subtle)">${r.project.dept}</span></td>
+                      <td><strong>${r.item.id}:</strong> ${r.item.title} <span class="badge b-blue">${r.item.feature}</span></td>
+                      <td style="white-space:nowrap">${r.item.start}/12 → ${r.item.end}/12</td>
+                      <td>
+                        <select onchange="updateTaskFieldGlobal('${r.project.code}', ${r.idx}, this.value)" style="padding:4px 6px;border-radius:6px;border:1px solid #cbd5e1;font-size:12px;font-weight:600">
+                          ${Object.entries(statusLabel).map(([k, v]) => `<option value="${k}" ${k === r.item.status ? 'selected' : ''}>${v}</option>`).join("")}
+                        </select>
+                      </td>
+                      <td><button class="btn btn-outline btn-sm" onclick="openProjectModule('${r.project.code}','schedule',1)">Xem Gantt →</button></td>
+                    </tr>
+                  `).join("")}
+                </tbody>
+              </table>
+            ` : `<p style="color:var(--subtle);font-size:13px">Bạn không còn đầu việc nào tồn đọng!</p>`}
+          </div>
+        `;
+      } else if (id === "intake") {
+        const visibleReqs = currentRole === "dept" ? intakeRequests.filter(r => r.dept === "Phòng Pháp chế") : intakeRequests;
+        ws.innerHTML = `
+          <div class="screen-header">
+            <div>
+              <h3>Cổng Tiếp nhận Yêu cầu (Giai đoạn 1 — Intake)</h3>
+              <p>Phòng ban gửi nhu cầu nghiệp vụ (không cần viết kỹ thuật) → Phòng Công nghệ thẩm định: Chấp nhận / Backlog / Từ chối</p>
+            </div>
+          </div>
+          <div class="inline-form" style="grid-template-columns: 1.8fr 1.2fr 1.8fr auto">
+            <div><label>Tên nhu cầu / Yêu cầu mới</label><input id="newReqTitle" placeholder="VD: Tự động tổng hợp công nợ cuối tháng" /></div>
+            <div><label>Phòng ban đề xuất</label><select id="newReqDept"><option>Phòng Pháp chế</option><option>Phòng Kinh doanh</option><option>Phòng Kế toán</option><option>Phòng Marketing</option></select></div>
+            <div><label>Vấn đề đang gặp phải</label><input id="newReqProblem" placeholder="VD: Đang làm tay trên Excel mất 3 tiếng/ngày" /></div>
+            <button class="btn btn-primary btn-sm" onclick="submitIntakeReq()">+ Gửi Yêu cầu</button>
+          </div>
+          <div class="panel">
+            <table>
+              <thead><tr><th>Mã & Nội dung yêu cầu</th><th>Phòng ban</th><th>Trạng thái</th><th>Thẩm định của Công nghệ</th></tr></thead>
+              <tbody>
+                ${visibleReqs.map(r => `
+                  <tr>
+                    <td><strong>${r.id}:</strong> ${r.title}<br/><span style="font-size:12px;color:var(--subtle)">Vấn đề: ${r.problem} • Đầu mối: ${r.owner}</span></td>
+                    <td>${r.dept}</td>
+                    <td><span class="badge ${r.cls}">${r.status}</span></td>
+                    <td>${r.pending ? (currentRole === "dept"
+                      ? '<span class="badge b-gray">Chờ Công nghệ thẩm định</span>'
+                      : `<button class="btn btn-success btn-sm" onclick="decideIntake('${r.id}','Chấp nhận → Dự án Chuẩn','b-green','standard')">Duyệt (Chuẩn)</button>
+                         <button class="btn btn-primary btn-sm" onclick="decideIntake('${r.id}','Chấp nhận → Dự án Nhanh','b-blue','quick')">Duyệt (Nhanh)</button>
+                         <button class="btn btn-outline btn-sm" onclick="decideIntake('${r.id}','Đưa vào Backlog','b-gray',null)">Backlog</button>`)
+                      : '<span style="font-size:12px;color:var(--subtle)">Đã thẩm định</span>'}</td>
+                  </tr>
+                `).join("")}
+              </tbody>
+            </table>
+          </div>
+        `;
+      } else {
+        ws.innerHTML = `
+          <div class="screen-header">
+            <div><h3>Danh sách Dự án (${visible.length})</h3><p>Chọn một dự án để mở cây thư mục con của riêng dự án đó</p></div>
+            <button class="btn btn-primary btn-sm" onclick="openGlobal('intake')">+ Tạo từ Yêu cầu đầu vào</button>
+          </div>
+          <div class="panel">
+            <table>
+              <thead><tr><th>Dự án</th><th>Đầu mối 2 phía</th><th>Trạng thái</th><th>Tiến độ</th><th></th></tr></thead>
+              <tbody>
+                ${visible.map(p => `
+                  <tr>
+                    <td><strong>${p.code}</strong> — ${p.name}<br/><span style="color:var(--subtle);font-size:12px">${p.dept} • Hạn: ${p.deadline}</span></td>
+                    <td>CN: ${p.techLead}<br/>PB: ${p.deptLead}</td>
+                    <td><span class="badge ${p.statusClass}">${p.status}</span></td>
+                    <td><strong>${calcProjectProgress(p)}%</strong></td>
+                    <td><button class="btn btn-primary btn-sm" onclick="openProjectModule('${p.code}','overview',0)">Mở không gian dự án</button></td>
+                  </tr>
+                `).join("")}
+              </tbody>
+            </table>
+          </div>
+        `;
+      }
+    }
+
+    function openProjectModule(code, modId, subTab = 0) {
+      expandedProject = code;
+      activeView = { type: "project", id: null, projectId: code, moduleId: modId, subTab };
+      renderTree();
+      const p = projectsData[code];
+      const mod = projectModules.find(m => m.id === modId);
+      document.getElementById("mockUrl").textContent = `https://qlda.noibo.vn/admin/projects/${code}/${modId}?tab=${subTab + 1}`;
+      document.getElementById("breadcrumb").innerHTML = `Dự án / <span>${p.code}: ${p.name}</span> / <strong>${mod.label}</strong>`;
+
+      const ws = document.getElementById("workspaceContent");
+      const stageNames = ["1. Tiếp nhận", "2. Phân tích", "3. Kế hoạch", "4. Phát triển", "5. Kiểm thử UAT", "6. Nghiệm thu", "7. Cải tiến"];
+
+      if (modId === "ideation") {
+        const idea = ensureProjectIdea(p);
+        const tabs = [
+          { label: "Môi trường Trình bày AI tùy biến (v" + idea.version + ")" },
+          { label: "Nạp Tài liệu Ý tưởng gốc" },
+          { label: "Góp ý & AI Tổng hợp", count: idea.feedbacks.length }
+        ];
+        let body = "";
+        if (subTab === 0) {
+          body = `
+            <div class="ai-studio-bar">
+              <div style="font-size:12.5px"><strong>Chọn Tình huống / Đối tượng trình bày:</strong></div>
+              <div class="filter-pills" style="margin-bottom:0">
+                ${Object.entries(AI_PRESETS).map(([k, v]) => `
+                  <button class="f-pill ${idea.preset === k ? 'active' : ''}" onclick="setAiPreset('${code}','${k}')">${v.label}</button>
+                `).join("")}
+              </div>
+            </div>
+            <div class="ai-block-toggles">
+              <span style="font-size:11.5px;color:var(--subtle);align-self:center;margin-right:4px"><strong>Tùy biến khối AI hiển thị:</strong></span>
+              ${AI_BLOCK_CATALOG.map(b => {
+                const isOn = idea.activeBlocks.includes(b.id);
+                return `<button class="blk-chip ${isOn ? 'on' : ''}" onclick="toggleAiBlock('${code}','${b.id}')">${isOn ? '✓ ' : '+ '}${b.label}</button>`;
+              }).join("")}
+            </div>
+            ${idea.activeBlocks.length
+              ? idea.activeBlocks.map(blkId => renderAiDynamicBlock(p, blkId)).join("")
+              : `<div class="panel"><p style="font-size:13px;color:var(--subtle)">Hãy bật ít nhất 1 khối trình bày ở phía trên để AI dựng nội dung.</p></div>`}
+          `;
+        } else if (subTab === 1) {
+          body = `
+            <div class="panel">
+              <div class="panel-title">
+                <span>Đội Công nghệ nạp bản Ý tưởng gốc của dự án ${p.code} (soạn từ AI bên ngoài)</span>
+                <span class="badge b-blue">Phiên bản v${idea.version}</span>
+              </div>
+              <textarea id="rawIdeaInput" rows="3" style="width:100%;padding:8px 10px;border:1px solid #cbd5e1;border-radius:8px;font-size:12.5px;font-family:inherit;margin-bottom:8px">${idea.rawIdea}</textarea>
+              <button class="btn btn-ai btn-sm" onclick="ingestProjectIdea('${code}')">Nạp bản Ý tưởng mới → AI tự động dựng lại toàn bộ các khối trình bày</button>
+            </div>
+          `;
+        } else {
+          body = `
+            <div class="panel" style="border-top:3px solid #d97706">
+              <div class="panel-title"><span>AI Bot Tổng hợp góp ý của các bên gửi Đội Công nghệ</span><span class="badge b-amber">${idea.feedbacks.length} góp ý</span></div>
+              <div style="background:var(--warning-soft);border:1px solid #fde68a;padding:10px 12px;border-radius:8px;font-size:12.5px;color:#92400e;margin-bottom:12px">
+                <strong>AI Tổng hợp cho Đội Công nghệ:</strong> ${idea.aiSummary}
+              </div>
+              <div style="margin-bottom:12px">
+                ${idea.feedbacks.map(fb => `<div style="font-size:12.5px;border-bottom:1px solid var(--border);padding:7px 0"><strong>${fb.author}</strong> <span style="color:var(--subtle)">(${fb.time})</span>: ${fb.text}</div>`).join("")}
+              </div>
+              <div style="display:flex;gap:8px">
+                <input id="newIdeaFeedback" placeholder="Nhập ý kiến điều chỉnh của Đối tác / KH / Ban quản lý..." style="flex:1;padding:7px 10px;border:1px solid #cbd5e1;border-radius:6px;font-size:12.5px" />
+                <button class="btn btn-primary btn-sm" onclick="addProjectIdeaFeedback('${code}')">+ Gửi góp ý</button>
+              </div>
+            </div>
+          `;
+        }
+        ws.innerHTML = `
+          <div class="screen-header">
+            <div>
+              <h3>0. Ý tưởng & Môi trường Trình bày AI — ${p.code} (v${idea.version})</h3>
+              <p>AI tự lắp ghép các khối trực quan (ROI, Hành trình, Wireframe, Chức năng, Kiến trúc, Rủi ro) linh hoạt theo từng đối tượng nghe</p>
+            </div>
+            ${idea.approved
+              ? '<span class="badge b-green" style="padding:6px 12px">Đã Chốt Ý tưởng → Đang chạy Quy trình Chính thức ✓</span>'
+              : `<button class="btn btn-success btn-sm" onclick="approveProjectIdea('${code}')">Chốt Ý tưởng → Kích hoạt Quy trình Chính thức</button>`}
+          </div>
+          ${renderHorizontalTabs(code, modId, tabs, subTab)}
+          ${body}
+        `;
+      } else if (modId === "overview") {
+        const tabs = [
+          { label: "Bài toán & Mục đích" },
+          { label: "Danh sách Chức năng (V1/V2)", count: p.scope.length },
+          { label: "Điểm nghẽn & Trạng thái chờ" }
+        ];
+        let body = "";
+        if (subTab === 0) {
+          const v1F = p.scope.filter(f => f.ver === "V1");
+          const passedV1 = v1F.filter(f => f.uat === "passed").length;
+          const nextGate = p.signedOff
+            ? "Dự án đã hoàn tất bàn giao V1. Có thể mở Hotfix V1.0.1 hoặc chuyển sang triển khai V1.1/V2."
+            : (p.stageIdx <= 2
+              ? `Điều kiện sang Bước 3 (Kế hoạch): Phòng ban xác nhận Tài liệu Scope & Giao diện mẫu (${p.uiApproved ? 'UI Đạt ✓' : 'UI Chưa duyệt'}).`
+              : `Điều kiện sang Bước 6 (Nghiệm thu): Đạt ${v1F.length}/${v1F.length} tiêu chí AC V1 (hiện tại ${passedV1}/${v1F.length}) & 0 lỗi nghiêm trọng.`);
+          body = `
+            <div class="stepper">
+              ${stageNames.map((n, i) => `<div class="st-node ${i + 1 < p.stageIdx ? 'done' : (i + 1 === p.stageIdx ? 'current' : '')}">${n}</div>`).join("")}
+            </div>
+            <div class="gate-banner">
+              <span><strong>Cổng chuyển bước (Next Gate):</strong> ${nextGate}</span>
+              <span class="badge ${p.onHold ? 'b-gray' : p.waitingClass}">Bóng đang ở: ${p.onHold ? 'Tạm dừng (Đóng băng SLA)' : p.waiting}</span>
+            </div>
+            <div class="why-grid">
+              <div class="why-box" style="border-top:3px solid var(--danger)">
+                <h4>Vấn đề đang gặp (Why)</h4>
+                <p>${p.why.problem}</p>
+              </div>
+              <div class="why-box" style="border-top:3px solid var(--primary)">
+                <h4>Giải pháp xây dựng (What)</h4>
+                <p>${p.why.solution}</p>
+              </div>
+              <div class="why-box" style="border-top:3px solid var(--success)">
+                <h4>Kết quả kỳ vọng (Goal)</h4>
+                <p>${p.why.goal}</p>
+              </div>
+            </div>
+            <div class="panel">
+              <div class="panel-title">
+                <span>Thông tin chốt giữa các bên & Chế độ dự án</span>
+                <div style="display:flex;gap:6px;flex-wrap:wrap">
+                  <button class="btn btn-outline btn-sm" onclick="toggleTemplate('${code}')">Đổi sang mẫu: ${p.template === 'quick' ? 'Chuẩn (6 mục)' : 'Nhanh (4 mục)'}</button>
+                  <button class="btn ${p.onHold ? 'btn-success' : 'btn-warning'} btn-sm" onclick="toggleOnHold('${code}')">${p.onHold ? 'Tiếp tục dự án' : 'Tạm dừng (Đóng băng SLA)'}</button>
+                </div>
+              </div>
+              <p style="font-size:13px;color:var(--muted)">
+                Chủ trì: <strong>${p.dept}</strong>${p.coDepts && p.coDepts.length ? ` • Phối hợp: <strong>${p.coDepts.join(', ')}</strong>` : ''} • Đầu mối CN: <strong>${p.techLead}</strong> • Đầu mối PB: <strong>${p.deptLead}</strong> • Hạn V1: <strong>${p.deadline}</strong>
+              </p>
+            </div>
+          `;
+        } else if (subTab === 1) {
+          body = `
+            <div class="panel">
+              <div class="panel-title"><span>Danh sách Chức năng & Tiêu chí nghiệm thu (AC) — Gắn xuyên suốt từ Scope → Gantt → UAT</span></div>
+              <table>
+                <thead><tr><th>Mã</th><th>Chức năng & Tiêu chí nghiệm thu (AC)</th><th>Phiên bản</th><th>Đầu việc</th><th>Nghiệm thu UAT</th></tr></thead>
+                <tbody>
+                  ${p.scope.map(f => {
+                    const linked = p.items.filter(it => it.feature === f.id);
+                    const doneCnt = linked.filter(it => it.status === "done").length;
+                    const uatBadge = f.uat === "passed"
+                      ? '<span class="badge b-green">Đạt nghiệm thu ✓</span>'
+                      : (f.uat === "failed"
+                        ? '<span class="badge b-red">Chưa đạt (Đang sửa lỗi)</span>'
+                        : (f.uat === "pending" ? '<span class="badge b-amber">Chờ UAT</span>' : '<span class="badge b-gray">Chưa mở</span>'));
+                    return `
+                      <tr>
+                        <td><strong>${f.id}</strong></td>
+                        <td><strong>${f.name}</strong><br/><span style="font-size:11.5px;color:var(--subtle)"><em>Tiêu chí đạt (AC):</em> ${f.ac || 'Theo tài liệu phạm vi đã chốt'}</span></td>
+                        <td><span class="badge ${f.ver === 'V1' ? 'b-blue' : 'b-gray'}">${f.ver}</span></td>
+                        <td><button class="btn btn-outline btn-sm" onclick="openProjectModule('${code}','schedule',0)">${doneCnt}/${linked.length} việc →</button></td>
+                        <td>${uatBadge}</td>
+                      </tr>
+                    `;
+                  }).join("")}
+                </tbody>
+              </table>
+            </div>
+          `;
+        } else {
+          const prog = calcProjectProgress(p);
+          body = `
+            <div class="panel">
+              <div class="panel-title"><span>Trạng thái đang chờ hiện tại</span><span class="badge ${p.waitingClass}">${p.waiting}</span></div>
+              <div class="kpi-row">
+                <div class="kpi-box"><div class="k-label">Chờ Công nghệ</div><div class="k-val" style="color:var(--primary)">${p.report.waitTech}</div></div>
+                <div class="kpi-box"><div class="k-label">Chờ Phòng ban</div><div class="k-val" style="color:var(--warning)">${p.report.waitDept}</div></div>
+                <div class="kpi-box"><div class="k-label">Đầu việc đang chờ</div><div class="k-val" style="color:var(--danger)">${p.items.filter(i => i.status === 'waiting').length}</div></div>
+                <div class="kpi-box"><div class="k-label">Tiến độ tự tính</div><div class="k-val" style="color:var(--success)">${prog}%</div></div>
+              </div>
+            </div>
+          `;
+        }
+        ws.innerHTML = `
+          <div class="screen-header">
+            <div>
+              <h3>${p.code}: ${p.name}</h3>
+              <p>${p.dept} • Bất kỳ ai mở trang này đều hiểu ngay mục đích, danh sách chức năng và tiến độ hiện tại</p>
+            </div>
+            <span class="badge ${p.statusClass}" style="padding:6px 12px">${p.status}</span>
+          </div>
+          <div class="ai-bar">
+            <span><strong>AI BA Agent sẵn sàng:</strong> Tự động đọc yêu cầu thô, đề xuất bổ sung Chức năng + Tiêu chí nghiệm thu (AC) chuẩn hóa.</span>
+            <button class="btn btn-ai btn-sm" onclick="runAiBA('${code}')">Chạy AI BA: Sinh Chức năng & AC</button>
+          </div>
+          ${renderHorizontalTabs(code, modId, tabs, subTab)}
+          ${body}
+        `;
+      } else if (modId === "design") {
+        const tabs = [
+          { label: "Giao diện mẫu (UI Wireframe)" },
+          { label: "Sơ đồ Swimlane Nghiệp vụ" },
+          { label: "Kiến trúc Hệ thống & ERD" },
+          { label: "Tài liệu & Xác nhận Scope", count: p.docs.length }
+        ];
+        let body = "";
+        if (subTab === 0) {
+          const wf = p.wireframe || { title: "Phác thảo giao diện " + p.name, leftTitle: "1. Đầu vào người dùng", leftBody: "Form nhập liệu & tải file nghiệp vụ", rightTitle: "2. Kết quả xử lý", rightBody: "Bảng dữ liệu & báo cáo theo quyền" };
+          body = `
+            <div class="panel">
+              <div class="panel-title">
+                <span>Phác thảo Giao diện sản phẩm (Giúp Phòng ban hình dung & duyệt trước khi code)</span>
+                ${p.uiApproved
+                  ? '<span class="badge b-green">Phòng ban đã duyệt UI ✓</span>'
+                  : `<button class="btn btn-success btn-sm" onclick="approveProjectUI('${code}')">Phòng ban Duyệt Giao diện ✓</button>`}
+              </div>
+              <div class="wf-mock">
+                <div class="wf-mock-bar">
+                  <span>${wf.title}</span>
+                  <span class="badge b-blue">Wireframe V1</span>
+                </div>
+                <div class="wf-mock-grid">
+                  <div class="wf-mock-pane">
+                    <strong style="display:block;color:var(--text);margin-bottom:6px">${wf.leftTitle}</strong>
+                    <div>${wf.leftBody}</div>
+                  </div>
+                  <div class="wf-mock-pane">
+                    <strong style="display:block;color:var(--text);margin-bottom:6px">${wf.rightTitle}</strong>
+                    <div>${wf.rightBody}</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          `;
+        } else if (subTab === 1) {
+          body = `
+            <div class="panel">
+              <div class="panel-title">
+                <span>Sơ đồ Swimlane: Phối hợp 3 bên & Luồng dữ liệu (${p.name})</span>
+                ${p.swimlaneApproved
+                  ? '<span class="badge b-green">Đã xác nhận luồng ✓</span>'
+                  : `<button class="btn btn-success btn-sm" onclick="approveSwimlane('${code}')">Xác nhận luồng ✓</button>`}
+              </div>
+              <p style="font-size:12.5px;color:var(--muted)">Phân tách rõ ai thao tác bước nào, hệ thống xử lý gì và điểm kiểm soát (Gate) ở đâu:</p>
+              <div class="swimlane">
+                <div class="sl-row">
+                  <div class="sl-actor"><span>1. ${p.dept}</span><span style="font-size:11px;color:var(--subtle);font-weight:500">(Người dùng cuối)</span></div>
+                  <div class="sl-steps">
+                    <div class="sl-box warn"><strong>B1. Đầu vào nghiệp vụ</strong><br/>${p.swimlane.user[0]}</div>
+                    <span class="flow-arrow">→</span>
+                    <div class="sl-box warn"><strong>B4. Khai thác kết quả</strong><br/>${p.swimlane.user[1]}</div>
+                    <span class="flow-arrow">→</span>
+                    <div class="sl-box ok"><strong>B5. Nghiệm thu / UAT</strong><br/>${p.swimlane.user[2]}</div>
+                  </div>
+                </div>
+                <div class="sl-row">
+                  <div class="sl-actor"><span>2. Hệ thống & AI</span><span style="font-size:11px;color:var(--subtle);font-weight:500">(Tự động xử lý)</span></div>
+                  <div class="sl-steps">
+                    <div class="sl-box primary"><strong>B2. Tiền xử lý</strong><br/>${p.swimlane.sys[0]}</div>
+                    <span class="flow-arrow">→</span>
+                    <div class="sl-box primary"><strong>B3. Xử lý lõi</strong><br/>${p.swimlane.sys[1]}</div>
+                    <span class="flow-arrow">→</span>
+                    <div class="sl-box"><strong>Giám sát SLA</strong><br/>${p.swimlane.sys[2]}</div>
+                  </div>
+                </div>
+                <div class="sl-row">
+                  <div class="sl-actor"><span>3. Phòng Công nghệ</span><span style="font-size:11px;color:var(--subtle);font-weight:500">(Vận hành & Sửa lỗi)</span></div>
+                  <div class="sl-steps">
+                    <div class="sl-box"><strong>Tech Testing & Vận hành</strong><br/>${p.swimlane.tech[0]}</div>
+                    <span class="flow-arrow">→</span>
+                    <div class="sl-box"><strong>Kiểm soát Scope & Lỗi</strong><br/>${p.swimlane.tech[1]}</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          `;
+        } else if (subTab === 2) {
+          body = `
+            <div class="panel">
+              <div class="panel-title"><span>Kiến trúc Hệ thống của chính dự án ${p.code} (4 Tầng)</span><span class="badge b-blue">${p.archStack}</span></div>
+              <div class="arch-layer">
+                <strong>Tầng 1 • Giao diện & Truy cập</strong>
+                <div class="arch-boxes">
+                  <span class="arch-box">Cổng người dùng ${p.dept}</span>
+                  <span class="arch-box">Đăng nhập nội bộ (SSO/Auth)</span>
+                  <span class="arch-box">Phân quyền dữ liệu dự án</span>
+                </div>
+              </div>
+              <div class="arch-layer">
+                <strong>Tầng 2 • Nghiệp vụ lõi (${p.code})</strong>
+                <div class="arch-boxes">
+                  ${p.archCore.map(c => `<span class="arch-box" style="border-color:#93c5fd;background:var(--primary-soft)">${c}</span>`).join("")}
+                </div>
+              </div>
+              <div class="arch-layer">
+                <strong>Tầng 3 • Xử lý nền & Tích hợp</strong>
+                <div class="arch-boxes">
+                  <span class="arch-box">Queue Worker / Async Job</span>
+                  <span class="arch-box">Audit Log nghiệp vụ</span>
+                  <span class="arch-box">Cảnh báo & Thông báo</span>
+                </div>
+              </div>
+              <div class="arch-layer" style="margin-bottom:0">
+                <strong>Tầng 4 • Lưu trữ & Hạ tầng</strong>
+                <div class="arch-boxes">
+                  <span class="arch-box">MySQL Database</span>
+                  <span class="arch-box">File Storage + Backup định kỳ</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="panel">
+              <div class="panel-title"><span>Sơ đồ Quan hệ Dữ liệu (ERD) riêng của dự án ${p.code}</span><span class="badge b-gray">Domain Data Model</span></div>
+              <div class="erd-grid" style="grid-template-columns:repeat(2,1fr)">
+                ${p.erd.map(e => `
+                  <div class="erd-box">
+                    <div class="erd-head">${e.head}</div>
+                    <div class="erd-body">${e.body}</div>
+                  </div>
+                `).join("")}
+              </div>
+            </div>
+          `;
+        } else {
+          body = `
+            <div class="inline-form" style="grid-template-columns: 2fr 1fr 1fr auto">
+              <div><label>Tên tài liệu mới</label><input id="newDocTitle" placeholder="VD: Biên bản thống nhất quy trình đối soát" /></div>
+              <div><label>Loại tài liệu</label><select id="newDocType"><option>Scope Document</option><option>Business Analysis</option><option>User Guide</option><option>Acceptance Criteria</option></select></div>
+              <div><label>Phiên bản</label><input id="newDocVer" value="v1.0" /></div>
+              <button class="btn btn-primary btn-sm" onclick="addProjectDoc('${code}')">+ Tải tài liệu</button>
+            </div>
+            <div class="panel">
+              <table>
+                <thead><tr><th>Tên tài liệu</th><th>Phiên bản</th><th>Người xác nhận</th><th>Trạng thái</th><th>Hành động</th></tr></thead>
+                <tbody>
+                  ${p.docs.map((d, idx) => `
+                    <tr>
+                      <td><strong>${d.title}</strong><br/><span style="color:var(--subtle);font-size:12px">${d.type}</span></td>
+                      <td>${d.ver}</td>
+                      <td>${d.approver}</td>
+                      <td id="doc-st-${idx}"><span class="badge ${d.cls}">${d.status}</span></td>
+                      <td style="white-space:nowrap">${d.pending
+                        ? `<button class="btn btn-success btn-sm" onclick="approveDocItem('${code}', ${idx})">Xác nhận</button>
+                           <button class="btn btn-outline btn-sm" onclick="rejectDocItem('${code}', ${idx})">Yêu cầu sửa</button>`
+                        : `<button class="btn btn-outline btn-sm" onclick="openDocHistoryModal('${code}', ${idx})">Lịch sử</button>`}
+                      </td>
+                    </tr>
+                  `).join("")}
+                </tbody>
+              </table>
+            </div>
+          `;
+        }
+        ws.innerHTML = `
+          <div class="screen-header">
+            <div><h3>Phân tích, Sơ đồ & Kiến trúc — ${p.code}</h3><p>Sơ đồ Swimlane 3 bên, kiến trúc 4 tầng, ERD dữ liệu và tài liệu xác nhận phạm vi</p></div>
+            <button class="btn btn-ai btn-sm" onclick="runAiArchitect('${code}')">Chạy AI Architect: Tối ưu Thiết kế & ERD</button>
+          </div>
+          ${renderHorizontalTabs(code, modId, tabs, subTab)}
+          ${body}
+        `;
+      } else if (modId === "schedule") {
+        const tabs = [
+          { label: "Đầu việc & Phân công", count: p.items.length },
+          { label: "Biểu đồ Gantt (Tự sinh từ Đầu việc)" },
+          { label: "Bảng Kanban (Sprint)", count: p.items.length },
+          { label: "Nhân sự & Đầu mối", count: p.members.length }
+        ];
+        const statusLabel = TASK_STATUS_LABEL;
+        let body = `
+          <div class="link-chain">
+            <strong>Chuỗi liên kết dữ liệu sống:</strong>
+            <span class="lc-node">Chức năng (${p.scope.length})</span> →
+            <span class="lc-node">Đầu việc & Phân công (${p.items.length})</span> →
+            <span class="lc-node">Gantt tự động vẽ</span> →
+            <span class="lc-node">Kanban đồng bộ</span> →
+            <span class="lc-node">Tiến độ dự án: ${calcProjectProgress(p)}%</span>
+          </div>
+        `;
+        if (subTab === 0) {
+          const canEditTasks = currentRole !== "dept";
+          const filteredItems = taskSideFilter === "all" ? p.items : p.items.filter(it => (taskSideFilter === "dept" ? it.side === "Phòng ban" : it.side === "Công nghệ"));
+          body += `
+            <div class="filter-pills">
+              <button class="f-pill ${taskSideFilter === 'all' ? 'active' : ''}" onclick="setTaskFilter('${code}','all')">Tất cả đầu việc (${p.items.length})</button>
+              <button class="f-pill ${taskSideFilter === 'dept' ? 'active' : ''}" onclick="setTaskFilter('${code}','dept')">Chỉ việc của Phòng ban (${p.items.filter(i => i.side === 'Phòng ban').length})</button>
+              <button class="f-pill ${taskSideFilter === 'tech' ? 'active' : ''}" onclick="setTaskFilter('${code}','tech')">Chỉ việc của Công nghệ (${p.items.filter(i => i.side === 'Công nghệ').length})</button>
+            </div>
+          `;
+          body += canEditTasks ? `
+            <div class="inline-form">
+              <div><label>Tên đầu việc / User Story mới</label><input id="newTaskTitle" placeholder="VD: Bổ sung bộ lọc năm ký hợp đồng" /></div>
+              <div><label>Gắn Chức năng</label><select id="newTaskFeature">${p.scope.map(f => `<option value="${f.id}">${f.id} (${f.ver})</option>`).join("")}</select></div>
+              <div><label>Phân công cho</label><select id="newTaskAssignee">${p.members.map(m => `<option value="${m.name}">${m.name}</option>`).join("")}</select></div>
+              <div><label>Bắt đầu (ngày/12)</label><input id="newTaskStart" type="number" min="1" max="28" value="18" /></div>
+              <div><label>Kết thúc (ngày/12)</label><input id="newTaskEnd" type="number" min="1" max="28" value="24" /></div>
+              <button class="btn btn-primary btn-sm" onclick="addLinkedTask('${code}')">+ Thêm & Vẽ Gantt</button>
+            </div>
+          ` : `<div style="margin-bottom:12px"><span class="badge b-amber">Góc nhìn Phòng ban đối tác — Bấm "Chỉ việc của Phòng ban" để xem gọn đúng các việc cần bạn xử lý</span></div>`;
+          body += `
+            <div class="panel">
+              <table>
+                <thead><tr><th>Mã & Đầu việc</th><th>Chức năng / Phụ thuộc</th><th>Phân công</th><th>Thời gian</th><th>Trạng thái</th></tr></thead>
+                <tbody>
+                  ${filteredItems.map(it => {
+                    const idx = p.items.indexOf(it);
+                    return `
+                    <tr>
+                      <td><strong>${it.id}:</strong> ${it.title}<br/><span style="font-size:11px;color:var(--subtle)">${it.sprint} • ${it.pts} pts • <span style="color:${it.side === 'Phòng ban' ? 'var(--warning)' : 'var(--primary)'};font-weight:600">${it.side}</span></span></td>
+                      <td><span class="badge b-blue">${it.feature}</span>${it.dep ? `<br/><span style="font-size:11px;color:var(--subtle)">Chặn bởi: ${it.dep}</span>` : ''}</td>
+                      <td>
+                        ${canEditTasks ? `
+                          <select onchange="updateTaskField('${code}', ${idx}, 'assignee', this.value)" style="padding:4px 6px;border-radius:6px;border:1px solid #cbd5e1;font-size:12px">
+                            ${p.members.map(m => `<option value="${m.name}" ${m.name === it.assignee ? 'selected' : ''}>${m.name}</option>`).join("")}
+                          </select>
+                        ` : `<strong>${it.assignee}</strong>`}
+                      </td>
+                      <td style="white-space:nowrap">${it.start}/12 → ${it.end}/12</td>
+                      <td>
+                        ${canEditTasks ? `
+                          <div style="display:flex;gap:4px;align-items:center">
+                            <select onchange="updateTaskField('${code}', ${idx}, 'status', this.value)" style="padding:4px 6px;border-radius:6px;border:1px solid #cbd5e1;font-size:12px;font-weight:600">
+                              ${Object.entries(statusLabel).map(([k, v]) => `<option value="${k}" ${k === it.status ? 'selected' : ''}>${v}</option>`).join("")}
+                            </select>
+                            <button class="btn btn-outline btn-sm" style="padding:3px 7px;color:var(--danger)" title="Xóa đầu việc" onclick="deleteTask('${code}', ${idx})">✕</button>
+                          </div>
+                        ` : `<span class="badge b-gray">${statusLabel[it.status]}</span>`}
+                      </td>
+                    </tr>
+                  `}).join("")}
+                </tbody>
+              </table>
+            </div>
+          `;
+        } else if (subTab === 1) {
+          body += `
+            <div class="panel">
+              <div class="panel-title">
+                <span>Biểu đồ Gantt — Tự động sinh từ Đầu việc & Phụ thuộc</span>
+                <div style="display:flex;gap:6px;flex-wrap:wrap">
+                  <span class="badge b-green">Hoàn thành</span>
+                  <span class="badge b-blue">Đang làm</span>
+                  <span class="badge b-red">Chờ phản hồi / Trễ</span>
+                  <span class="badge b-gray">Backlog</span>
+                </div>
+              </div>
+              <div class="gantt-wrap">
+                <table class="gantt-table">
+                  <thead>
+                    <tr>
+                      <th>Đầu việc & Phụ thuộc</th>
+                      <th>Tuần 1<br/><span style="font-weight:400">01–07/12</span></th>
+                      <th>Tuần 2<br/><span style="font-weight:400">08–14/12</span></th>
+                      <th>Tuần 3<br/><span style="font-weight:400">15–21/12</span></th>
+                      <th>Tuần 4<br/><span style="font-weight:400">22–28/12</span></th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    ${p.items.map(it => {
+                      const left = Math.max(0, Math.round(((it.start - 1) / 28) * 100));
+                      const width = Math.max(8, Math.round(((it.end - it.start + 1) / 28) * 100));
+                      const barCls = it.status === "done" ? "done" : ((it.status === "waiting" || it.status === "blocked") ? "late" : ((it.status === "doing" || it.status === "review") ? "tech" : "dept"));
+                      return `
+                        <tr>
+                          <td><strong>${it.id} (${it.feature}):</strong> ${it.title}<br/><span style="color:var(--subtle);font-size:11px">${it.assignee}${it.dep ? ` • Chặn bởi: <strong>${it.dep}</strong>` : ''}</span></td>
+                          <td colspan="4">
+                            <div class="gantt-track">
+                              <div class="gantt-today" style="left:60%"></div>
+                              <div class="gantt-bar ${barCls}" style="left:${left}%;width:${Math.min(100 - left, width)}%">${statusLabel[it.status]} (${it.assignee})</div>
+                            </div>
+                          </td>
+                        </tr>
+                      `;
+                    }).join("")}
+                  </tbody>
+                </table>
+              </div>
+              <p style="font-size:11.5px;color:var(--subtle);margin-top:8px">Vạch đỏ dọc = <strong>Hôm nay (17/12)</strong>. Mọi thay đổi ở tab <strong>Đầu việc & Phân công</strong> hoặc báo lỗi ở <strong>UAT</strong> sẽ tự động vẽ lại biểu đồ này.</p>
+            </div>
+          `;
+        } else if (subTab === 2) {
+          const cols = [
+            { key: "backlog", title: "1. Cần làm" },
+            { key: "doing", title: "2. Đang làm" },
+            { key: "review", title: "3. Review / Test" },
+            { key: "waiting", title: "4. Chờ / Bị chặn" },
+            { key: "done", title: "5. Hoàn thành" }
+          ];
+          const colOrder = ["backlog", "doing", "review", "waiting", "done"];
+          body += `
+            <div class="kanban">
+              ${cols.map((c, cIdx) => {
+                const cards = p.items.filter(it => c.key === "waiting" ? (it.status === "waiting" || it.status === "blocked") : it.status === c.key);
+                return `
+                  <div class="kb-col">
+                    <div class="kb-head"><span>${c.title}</span><span>${cards.length}</span></div>
+                    ${cards.map(it => {
+                      const tIdx = p.items.indexOf(it);
+                      return `
+                      <div class="kb-card" ${it.status === 'blocked' ? 'style="border-left:3px solid var(--danger)"' : (it.status === 'review' ? 'style="border-left:3px solid var(--purple)"' : '')}>
+                        <span class="badge ${it.status === 'blocked' ? 'b-red' : 'b-blue'}" style="margin-bottom:5px">${it.feature} • ${it.status === 'blocked' ? 'Bị chặn' : it.pts + ' pts'}</span>
+                        <strong>${it.id}: ${it.title}</strong>
+                        <div class="kb-meta"><span>${it.assignee}</span><span>${it.start}/12–${it.end}/12</span></div>
+                        ${currentRole !== 'dept' ? `
+                          <div style="display:flex;justify-content:space-between;margin-top:8px;padding-top:6px;border-top:1px solid var(--border)">
+                            <button class="btn btn-outline btn-sm" style="padding:2px 7px;font-size:11px" ${cIdx === 0 ? 'disabled style="opacity:0.35"' : ''} onclick="moveKanbanCard('${code}', ${tIdx}, '${colOrder[cIdx - 1]}')">← Lùi</button>
+                            <button class="btn btn-primary btn-sm" style="padding:2px 7px;font-size:11px" ${cIdx === 4 ? 'disabled style="opacity:0.35"' : ''} onclick="moveKanbanCard('${code}', ${tIdx}, '${colOrder[cIdx + 1]}')">Chuyển →</button>
+                          </div>
+                        ` : ''}
+                      </div>
+                    `}).join("") || `<p style="font-size:11.5px;color:var(--subtle)">Trống</p>`}
+                  </div>
+                `;
+              }).join("")}
+            </div>
+          `;
+        } else {
+          body += `
+            ${currentRole !== 'dept' ? `
+              <div class="inline-form" style="grid-template-columns: 1.5fr 1.5fr 1fr auto">
+                <div><label>Họ tên nhân sự mới</label><input id="newMemName" placeholder="VD: Trần Minh Đức" /></div>
+                <div><label>Vai trò trong dự án</label><input id="newMemRole" placeholder="VD: Kiểm thử UAT / Backend Dev" /></div>
+                <div><label>Phía phụ trách</label><select id="newMemSide"><option value="Công nghệ">Công nghệ</option><option value="${p.dept}">${p.dept}</option></select></div>
+                <button class="btn btn-primary btn-sm" onclick="addProjectMember('${code}')">+ Thêm nhân sự</button>
+              </div>
+            ` : ''}
+            <div class="panel">
+              <table>
+                <thead><tr><th>Họ tên</th><th>Vai trò trong dự án</th><th>Phía phụ trách</th><th>Số đầu việc đang giữ</th></tr></thead>
+                <tbody>
+                  ${p.members.map(m => {
+                    const cnt = p.items.filter(it => it.assignee === m.name).length;
+                    return `<tr><td><strong>${m.name}</strong></td><td>${m.role}</td><td><span class="badge ${m.side === 'Công nghệ' ? 'b-blue' : 'b-amber'}">${m.side}</span></td><td><strong>${cnt} đầu việc</strong></td></tr>`;
+                  }).join("")}
+                </tbody>
+              </table>
+            </div>
+          `;
+        }
+        ws.innerHTML = `
+          <div class="screen-header">
+            <div><h3>Đầu việc, Phân công & Gantt — ${p.code}</h3><p>Một nguồn dữ liệu duy nhất: Thêm/sửa đầu việc & phân công sẽ tự động cập nhật Biểu đồ Gantt, Bảng Kanban và Tiến độ dự án</p></div>
+            ${currentRole !== 'dept' ? `<button class="btn btn-ai btn-sm" onclick="runAiPM('${code}')">Chạy AI PM: Tự chia đầu việc & Vẽ Gantt</button>` : ''}
+          </div>
+          ${renderHorizontalTabs(code, modId, tabs, subTab)}
+          ${body}
+        `;
+      } else if (modId === "uat") {
+        const v1Features = p.scope.filter(f => f.ver === "V1");
+        const tabs = [
+          { label: "Checklist Nghiệm thu theo Chức năng", count: v1Features.length },
+          { label: "Phản hồi & Lỗi UAT", count: p.uat.length },
+          { label: "Technical Testing (Công nghệ)" }
+        ];
+        let body = "";
+        if (subTab === 0) {
+          const passedCnt = v1Features.filter(f => f.uat === "passed").length;
+          const allPassed = v1Features.length > 0 && passedCnt === v1Features.length;
+          body = `
+            <div class="panel">
+              <div class="panel-title"><span>Nghiệm thu đối chiếu trực tiếp Tiêu chí (AC) của từng Chức năng V1</span><span class="badge b-purple">${passedCnt}/${v1Features.length} chức năng đạt</span></div>
+              <table>
+                <thead><tr><th>Mã</th><th>Chức năng & Tiêu chí đạt (AC)</th><th>Đầu việc</th><th>Kết quả UAT</th><th>Thao tác Phòng ban</th></tr></thead>
+                <tbody>
+                  ${v1Features.map((f, i) => {
+                    const linked = p.items.filter(it => it.feature === f.id);
+                    const doneCnt = linked.filter(it => it.status === "done").length;
+                    const badge = f.uat === "passed" ? '<span class="badge b-green">Đạt nghiệm thu ✓</span>' : (f.uat === "failed" ? '<span class="badge b-red">Chưa đạt (Đã mở lỗi)</span>' : '<span class="badge b-amber">Chờ kiểm thử</span>');
+                    return `
+                      <tr>
+                        <td><strong>${f.id}</strong></td>
+                        <td><strong>${f.name}</strong><br/><span style="font-size:11.5px;color:var(--subtle)"><em>AC:</em> ${f.ac || 'Đáp ứng phạm vi V1'}</span></td>
+                        <td>${doneCnt}/${linked.length} xong</td>
+                        <td id="uat-chk-${i}">${badge}</td>
+                        <td>
+                          <button class="btn btn-success btn-sm" onclick="markUat('${code}', '${f.id}', true)">Đạt ✓</button>
+                          <button class="btn btn-outline btn-sm" onclick="markUat('${code}', '${f.id}', false)">Báo lỗi</button>
+                        </td>
+                      </tr>
+                    `;
+                  }).join("")}
+                </tbody>
+              </table>
+
+              <div class="signoff-box ${allPassed ? 'ready' : ''}">
+                <div>
+                  <strong style="font-size:13.5px;display:block">Cổng Ký Nghiệm thu & Bàn giao Phiên bản V1 (Sign-off)</strong>
+                  <span style="font-size:12px;color:var(--muted)">
+                    ${p.signedOff ? `Đã ký nghiệm thu bởi <strong>${p.deptLead}</strong> — Dự án đã chính thức bàn giao V1!`
+                      : (allPassed ? "Tất cả chức năng V1 đã Đạt tiêu chí nghiệm thu. Sẵn sàng ký bàn giao!"
+                      : `Cần bấm "Đạt ✓" đủ ${v1Features.length}/${v1Features.length} chức năng V1 (hiện tại: ${passedCnt}/${v1Features.length}) để mở khóa nút Ký bàn giao.`)}
+                  </span>
+                </div>
+                ${p.signedOff
+                  ? `<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+                       <span class="badge b-green" style="padding:7px 12px;font-size:12.5px">Đã bàn giao V1 ✓</span>
+                       <button class="btn btn-warning btn-sm" onclick="openHotfix('${code}')">+ Mở Hotfix khẩn cấp (V1.0.1)</button>
+                     </div>`
+                  : `<div style="display:flex;gap:8px;flex-wrap:wrap">
+                       <button class="btn btn-outline btn-sm" onclick="sendReminder('${code}','${p.deptLead}')">Gửi nhắc UAT (Zalo/Email)</button>
+                       <button class="btn ${allPassed ? 'btn-success' : 'btn-outline'} btn-sm" ${allPassed ? '' : 'disabled style="opacity:0.5;cursor:not-allowed"'} onclick="signOffV1('${code}')">Ký Nghiệm thu & Bàn giao V1</button>
+                     </div>`}
+              </div>
+            </div>
+          `;
+        } else if (subTab === 1) {
+          body = `
+            <div class="inline-form" style="grid-template-columns: 2.2fr 1.3fr auto">
+              <div><label>Nội dung phản hồi / Lỗi UAT mới</label><input id="newUatDesc" placeholder="VD: Xuất PDF bị lỗi font tiếng Việt hoặc Muốn thêm lọc theo quý" /></div>
+              <div><label>Phân loại (5 nhãn chuẩn)</label>
+                <select id="newUatLabel">
+                  <option value="critical">Lỗi nghiêm trọng (Tự tạo task sửa V1)</option>
+                  <option value="normal">Lỗi thông thường (Đưa vào V1.1)</option>
+                  <option value="missing">Thiếu yêu cầu đã thống nhất (V1)</option>
+                  <option value="new_req">Yêu cầu mới (Tự tạo Change Request V2)</option>
+                  <option value="improve">Đề xuất cải tiến (Backlog)</option>
+                </select>
+              </div>
+              <button class="btn btn-primary btn-sm" onclick="addUatFeedback('${code}')">+ Ghi nhận & Phân luồng</button>
+            </div>
+            <div class="panel">
+              <table>
+                <thead><tr><th>Mã</th><th>Nội dung phản hồi</th><th>Phân loại (5 nhãn)</th><th>Hướng xử lý</th></tr></thead>
+                <tbody>
+                  ${p.uat.map(u => `<tr><td><strong>${u.id}</strong></td><td>${u.desc}</td><td><span class="badge ${u.lCls}">${u.label}</span></td><td>${u.action}</td></tr>`).join("")}
+                </tbody>
+              </table>
+            </div>
+          `;
+        } else {
+          body = `
+            <div class="panel">
+              <div class="panel-title"><span>Kết quả Technical Testing (Nội bộ Công nghệ)</span><span class="badge b-green">Đủ điều kiện UAT</span></div>
+              <ul class="wf-list">
+                <li>Kiểm tra luồng nghiệp vụ chính & phân quyền API: <strong>Đạt</strong>.</li>
+                <li>Kiểm tra xử lý lỗi & dữ liệu đầu vào: <strong>Đạt</strong>.</li>
+                <li>Người xác nhận đủ điều kiện chuyển sang UAT: <strong>${p.techLead}</strong>.</li>
+              </ul>
+            </div>
+          `;
+        }
+        ws.innerHTML = `
+          <div class="screen-header">
+            <div><h3>Kiểm thử & Nghiệm thu — ${p.code}</h3><p>Đối chiếu trực tiếp danh sách chức năng & đầu việc đã chốt từ đầu để nghiệm thu minh bạch</p></div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+              <button class="btn btn-ai btn-sm" onclick="runAiQA('${code}')">Chạy AI QA: Sinh Test Case từ AC</button>
+              <button class="btn btn-primary btn-sm" onclick="openProjectModule('${code}','uat',1)">+ Tạo phản hồi UAT</button>
+            </div>
+          </div>
+          ${renderHorizontalTabs(code, modId, tabs, subTab)}
+          ${body}
+        `;
+      } else if (modId === "releases") {
+        const tabs = [
+          { label: "Lộ trình Phiên bản", count: p.releases.length },
+          { label: "Yêu cầu Thay đổi (CR)", count: p.crs.length }
+        ];
+        const body = subTab === 0 ? `
+          <div class="panel">
+            <table>
+              <thead><tr><th>Phiên bản</th><th>Nội dung bàn giao</th><th>Trạng thái</th></tr></thead>
+              <tbody>${p.releases.map(r => `<tr><td><strong>${r.ver}</strong></td><td>${r.desc}</td><td><span class="badge ${r.cls}">${r.st}</span></td></tr>`).join("")}</tbody>
+            </table>
+          </div>
+        ` : `
+          <div class="inline-form" style="grid-template-columns: 2.2fr 1fr 1fr auto">
+            <div><label>Nội dung Yêu cầu Thay đổi (Change Request) mới</label><input id="newCrDesc" placeholder="VD: Xuất báo cáo hợp đồng sắp hết hạn ra Excel" /></div>
+            <div><label>Ảnh hưởng ước tính</label><input id="newCrImpact" value="+3 ngày công" /></div>
+            <div><label>Phiên bản đích</label><select id="newCrTarget"><option value="V1.1">V1.1</option><option value="V2" selected>V2</option></select></div>
+            <button class="btn btn-primary btn-sm" onclick="addProjectCR('${code}')">+ Tạo CR</button>
+          </div>
+          <div class="panel">
+            ${p.crs.length ? `
+              <table>
+                <thead><tr><th>CR</th><th>Ảnh hưởng</th><th>Trạng thái / Phê duyệt</th></tr></thead>
+                <tbody>${p.crs.map(c => `
+                  <tr>
+                    <td><strong>${c.id}:</strong> ${c.desc}</td>
+                    <td>${c.impact}</td>
+                    <td id="cr-cell-${c.id}">${c.pending ? `<button class="btn btn-success btn-sm" onclick="approveCRItem('${code}', '${c.id}')">Duyệt → ${c.target || 'V2'} (+Chức năng)</button>` : `<span class="badge b-green">${c.status}</span>`}</td>
+                  </tr>
+                `).join("")}</tbody>
+              </table>
+            ` : `<p style="color:var(--subtle);font-size:13px">Chưa có yêu cầu thay đổi nào phát sinh cho dự án này.</p>`}
+          </div>
+        `;
+        ws.innerHTML = `
+          <div class="screen-header">
+            <div><h3>Phiên bản & Change Request — ${p.code}</h3><p>Bàn giao theo phiên bản V1 → V1.1 → V2 và kiểm soát yêu cầu thay đổi</p></div>
+          </div>
+          ${renderHorizontalTabs(code, modId, tabs, subTab)}
+          ${body}
+        `;
+      } else if (modId === "reports") {
+        const tabs = [
+          { label: "Báo cáo Tiến độ & Thời gian chờ" },
+          { label: "Bình luận & Quyết định", count: p.comments.length },
+          { label: "Nhật ký Hoạt động (Audit Log)", count: p.logs.length }
+        ];
+        let body = "";
+        if (subTab === 0) {
+          body = `
+            <div class="kpi-row">
+              <div class="kpi-box"><div class="k-label">Tiến độ tự tính từ Đầu việc</div><div class="k-val" style="color:var(--primary)">${calcProjectProgress(p)}%</div></div>
+              <div class="kpi-box"><div class="k-label">Thời gian chờ Công nghệ</div><div class="k-val" style="color:var(--primary)">${p.report.waitTech}</div></div>
+              <div class="kpi-box"><div class="k-label">Thời gian chờ Phòng ban</div><div class="k-val" style="color:var(--warning)">${p.report.waitDept}</div></div>
+              <div class="kpi-box"><div class="k-label">Đầu việc đang chờ</div><div class="k-val" style="color:var(--danger)">${p.items.filter(i => i.status === 'waiting').length}</div></div>
+            </div>
+          `;
+        } else if (subTab === 1) {
+          body = `
+            <div class="inline-form" style="grid-template-columns: 3fr 1fr auto">
+              <div><label>Ghi nhận trao đổi / Quyết định thống nhất (thay cho chat trôi trên Zalo)</label><input id="newCommentText" placeholder="VD: Thống nhất dời ngày nghiệm thu sang 26/12 do bổ sung bộ lọc" /></div>
+              <div><label>Phân loại</label><select id="newCommentTag"><option>Quyết định</option><option>Trao đổi</option><option>Bị chặn</option></select></div>
+              <button class="btn btn-primary btn-sm" onclick="addProjectComment('${code}')">+ Lưu ghi nhận</button>
+            </div>
+            <div class="panel">
+              ${p.comments.map(c => `
+                <div style="border-bottom:1px solid var(--border);padding:10px 0">
+                  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px">
+                    <span><strong>${c.author}</strong> <span class="badge ${c.tag === 'Quyết định' ? 'b-green' : (c.tag === 'Bị chặn' ? 'b-red' : 'b-blue')}">${c.tag}</span></span>
+                    <span style="font-size:11.5px;color:var(--subtle)">${c.time}</span>
+                  </div>
+                  <p style="font-size:13px;color:var(--text)">${c.text}</p>
+                </div>
+              `).join("")}
+            </div>
+          `;
+        } else {
+          body = `
+            <div class="panel">
+              <div class="panel-title"><span>Lịch sử hoạt động (Audit Log)</span><span class="badge b-gray">Chỉ đọc — Không thể sửa/xóa</span></div>
+              <ul class="wf-list">${p.logs.map(l => `<li>${l}</li>`).join("")}</ul>
+            </div>
+          `;
+        }
+        ws.innerHTML = `
+          <div class="screen-header">
+            <div><h3>Báo cáo, Trao đổi & Lịch sử — ${p.code}</h3><p>Thống kê thời gian chờ, lưu vết các quyết định thống nhất và Audit Log chỉ đọc</p></div>
+            <button class="btn btn-primary btn-sm" onclick="openProjectReportModal('${code}')">Xuất Báo cáo dự án</button>
+          </div>
+          ${renderHorizontalTabs(code, modId, tabs, subTab)}
+          ${body}
+        `;
+      }
+    }
+
+    function approveDocItem(code, idx) {
+      const p = projectsData[code];
+      p.docs[idx].pending = false;
+      p.docs[idx].status = "Đã xác nhận (Vừa xong)";
+      p.docs[idx].cls = "b-green";
+      p.logs.unshift(`Vừa xong — Xác nhận tài liệu "${p.docs[idx].title}" (${p.docs[idx].ver}).`);
+      openProjectModule(code, "design", 3);
+      showToast("Đã xác nhận tài liệu & lưu trạng thái vĩnh viễn vào Audit Log!");
+    }
+
+    function rejectDocItem(code, idx) {
+      const p = projectsData[code];
+      p.docs[idx].status = "Yêu cầu chỉnh sửa";
+      p.docs[idx].cls = "b-red";
+      p.logs.unshift(`Vừa xong — ${roleMeta[currentRole].name} yêu cầu chỉnh sửa tài liệu "${p.docs[idx].title}".`);
+      openProjectModule(code, "design", 3);
+      showToast("Đã gửi yêu cầu chỉnh sửa tài liệu & ghi vào Audit Log!");
+    }
+
+    function addProjectDoc(code) {
+      const p = projectsData[code];
+      const title = document.getElementById("newDocTitle").value.trim();
+      if (!title) { showToast("Vui lòng nhập tên tài liệu!"); return; }
+      const type = document.getElementById("newDocType").value;
+      const ver = document.getElementById("newDocVer").value.trim() || "v1.0";
+      p.docs.unshift({ title, type, ver, approver: p.deptLead, status: "Chờ xác nhận (Mới tải)", cls: "b-amber", pending: true });
+      p.logs.unshift(`Vừa xong — Tải lên tài liệu "${title}" (${ver}) chờ ${p.deptLead} xác nhận.`);
+      openProjectModule(code, "design", 3);
+      showToast(`Đã tải lên "${title}" (${ver})!`);
+    }
+
+    function approveSwimlane(code) {
+      const p = projectsData[code];
+      p.swimlaneApproved = true;
+      p.logs.unshift(`Vừa xong — ${p.deptLead} đã xác nhận Sơ đồ Swimlane nghiệp vụ 3 bên.`);
+      openProjectModule(code, "design", 1);
+      showToast("Đã xác nhận Sơ đồ Swimlane & lưu vào Audit Log!");
+    }
+
+    function deleteTask(code, idx) {
+      const p = projectsData[code];
+      const removed = p.items.splice(idx, 1)[0];
+      p.logs.unshift(`Vừa xong — Xóa đầu việc ${removed.id}: "${removed.title}".`);
+      openProjectModule(code, "schedule", 0);
+      showToast(`Đã xóa ${removed.id} & tự động cập nhật lại Gantt, Kanban & Tiến độ!`);
+    }
+
+    function addProjectMember(code) {
+      const p = projectsData[code];
+      const name = document.getElementById("newMemName").value.trim();
+      if (!name) { showToast("Vui lòng nhập họ tên nhân sự!"); return; }
+      const role = document.getElementById("newMemRole").value.trim() || "Thành viên dự án";
+      const side = document.getElementById("newMemSide").value;
+      p.members.push({ name, role, side, perm: side === "Công nghệ" ? "Thực hiện & Tech Test" : "Kiểm thử UAT & Góp ý" });
+      p.logs.unshift(`Vừa xong — Thêm nhân sự ${name} (${role}) vào dự án ${code}.`);
+      openProjectModule(code, "schedule", 3);
+      showToast(`Đã thêm ${name} — có thể phân công ngay trên bảng Đầu việc!`);
+    }
+
+    function addUatFeedback(code) {
+      const p = projectsData[code];
+      const desc = document.getElementById("newUatDesc").value.trim();
+      if (!desc) { showToast("Vui lòng nhập nội dung phản hồi UAT!"); return; }
+      const kind = document.getElementById("newUatLabel").value;
+      const issId = "ISS-" + (20 + p.uat.length);
+      const map = {
+        critical: { label: "Lỗi nghiêm trọng", cls: "b-red" },
+        normal:   { label: "Lỗi thông thường", cls: "b-blue" },
+        missing:  { label: "Thiếu yêu cầu đã thống nhất", cls: "b-amber" },
+        new_req:  { label: "Yêu cầu mới (ngoài Scope)", cls: "b-purple" },
+        improve:  { label: "Đề xuất cải tiến", cls: "b-gray" }
+      };
+      let actionText = "Ghi nhận vào backlog V1.1";
+      if (kind === "critical" || kind === "missing") {
+        const stId = "ST-0" + (p.items.length + 1);
+        p.items.push({ id: stId, feature: p.scope[0].id, sprint: "Sprint 2", title: `Xử lý ${issId}: ${desc}`, assignee: p.techLead, side: "Công nghệ", start: 18, end: 21, pts: 3, status: "doing", dep: "" });
+        actionText = `Tự tạo đầu việc ${stId} giao ${p.techLead} trên Gantt`;
+      } else if (kind === "new_req") {
+        const crId = "CR-" + (10 + p.crs.length);
+        p.crs.unshift({ id: crId, desc: `${desc} (từ ${issId})`, impact: "+3 ngày công", target: "V2", status: "Chờ phê duyệt", pending: true });
+        actionText = `Tự chuyển thành ${crId} (Chờ duyệt cho V2)`;
+      }
+      p.uat.unshift({ id: issId, desc, label: map[kind].label, lCls: map[kind].cls, action: actionText });
+      p.logs.unshift(`Vừa xong — Ghi nhận ${issId} [${map[kind].label}] → ${actionText}.`);
+      openProjectModule(code, "uat", 1);
+      showToast(`Đã ghi nhận ${issId}: ${actionText}!`);
+    }
+
+    function openModal(title, bodyHtml, downloadFilename, downloadText) {
+      document.getElementById("modalTitle").textContent = title;
+      document.getElementById("modalBody").innerHTML = bodyHtml;
+      const foot = document.getElementById("modalFoot");
+      foot.innerHTML = downloadFilename
+        ? `<button class="btn btn-primary btn-sm" id="modalDlBtn">Tải file ${downloadFilename}</button><button class="btn btn-outline btn-sm" onclick="closeModal()">Đóng</button>`
+        : `<button class="btn btn-outline btn-sm" onclick="closeModal()">Đóng</button>`;
+      if (downloadFilename) {
+        document.getElementById("modalDlBtn").onclick = () => {
+          const blob = new Blob([downloadText], { type: "text/markdown;charset=utf-8" });
+          const a = document.createElement("a");
+          a.href = URL.createObjectURL(blob);
+          a.download = downloadFilename;
+          a.click();
+          showToast("Đã tải xuống file " + downloadFilename);
+        };
+      }
+      document.getElementById("modalBackdrop").classList.add("open");
+    }
+
+    function closeModal() {
+      document.getElementById("modalBackdrop").classList.remove("open");
+    }
+
+    function openWeeklyReportModal() {
+      const visible = getVisibleProjects();
+      const md = [
+        "# BÁO CÁO TUẦN — HỆ THỐNG QLDA CÔNG NGHỆ",
+        `Ngày xuất: 17/12/2026 | Người xuất: ${roleMeta[currentRole].name}`,
+        "",
+        `## 1. Tổng quan (${visible.length} dự án)`,
+        ...visible.map(p => `- **${p.code} (${p.name})** [${p.dept}]: Tiến độ ${calcProjectProgress(p)}% | Trạng thái: ${p.status} | Chờ: ${p.onHold ? 'Đóng băng SLA' : p.waiting}`),
+        "",
+        `## 2. Yêu cầu mới chờ thẩm định (${intakeRequests.filter(r => r.pending).length})`,
+        ...intakeRequests.filter(r => r.pending).map(r => `- ${r.id} (${r.dept}): ${r.title}`)
+      ].join("\n");
+      openModal("Báo cáo tuần tự động (7 mục chuẩn)", `<div class="report-pre">${md}</div>`, "bao-cao-tuan-QLDA.md", md);
+    }
+
+    function openProjectReportModal(code) {
+      const p = projectsData[code];
+      const md = [
+        `# BÁO CÁO DỰ ÁN: ${p.code} — ${p.name}`,
+        `Phòng ban: ${p.dept} | Đầu mối CN: ${p.techLead} | Đầu mối PB: ${p.deptLead}`,
+        `Tiến độ tự tính: ${calcProjectProgress(p)}% | Trạng thái: ${p.status} | Hạn V1: ${p.deadline}`,
+        "",
+        "## Danh sách Chức năng & Nghiệm thu",
+        ...p.scope.map(f => `- ${f.id} (${f.ver}): ${f.name} — UAT: ${f.uat}`),
+        "",
+        "## Đầu việc hiện tại",
+        ...p.items.map(it => `- ${it.id} [${TASK_STATUS_LABEL[it.status]}]: ${it.title} (${it.assignee}, ${it.start}/12–${it.end}/12)`),
+        "",
+        "## Nhật ký hoạt động gần nhất",
+        ...p.logs.slice(0, 5).map(l => `- ${l}`)
+      ].join("\n");
+      openModal(`Báo cáo chi tiết dự án ${p.code}`, `<div class="report-pre">${md}</div>`, `bao-cao-${p.code}.md`, md);
+    }
+
+    function openDocHistoryModal(code, idx) {
+      const p = projectsData[code];
+      const d = p.docs[idx];
+      const html = `
+        <p style="margin-bottom:10px"><strong>Tài liệu:</strong> ${d.title} (${d.type})</p>
+        <table>
+          <thead><tr><th>Phiên bản</th><th>Trạng thái</th><th>Người xác nhận</th><th>Ghi chú</th></tr></thead>
+          <tbody>
+            <tr><td><strong>${d.ver}</strong></td><td><span class="badge ${d.cls}">${d.status}</span></td><td>${d.approver}</td><td>Phiên bản hiện hành (Scope Freeze)</td></tr>
+            <tr><td>v0.2</td><td><span class="badge b-amber">Yêu cầu chỉnh sửa</span></td><td>${d.approver}</td><td>Bổ sung tiêu chí nghiệm thu AC</td></tr>
+            <tr><td>v0.1</td><td><span class="badge b-gray">Bản nháp</span></td><td>${p.techLead}</td><td>Khởi tạo bản phân tích đầu tiên</td></tr>
+          </tbody>
+        </table>
+      `;
+      openModal(`Lịch sử phiên bản — ${d.title}`, html, null, null);
+    }
+
+    function approveProjectUI(code) {
+      const p = projectsData[code];
+      p.uiApproved = true;
+      p.logs.unshift(`Vừa xong — ${p.deptLead} đã duyệt Giao diện mẫu (Wireframe V1) trước khi lập trình.`);
+      openProjectModule(code, "design", 0);
+      showToast("Phòng ban đã duyệt Giao diện mẫu (UI Sign-off) & ghi vào Audit Log!");
+    }
+
+    function setTaskFilter(code, val) {
+      taskSideFilter = val;
+      openProjectModule(code, "schedule", 0);
+    }
+
+    function signOffV1(code) {
+      const p = projectsData[code];
+      p.signedOff = true;
+      p.stageIdx = 6;
+      p.status = "Đã bàn giao (V1.0)";
+      p.statusClass = "b-green";
+      p.waiting = "Không chờ (Đã bàn giao)";
+      p.waitingClass = "b-green";
+      p.logs.unshift(`Vừa xong — ${p.deptLead} đã KÝ NGHIỆM THU & BÀN GIAO chính thức phiên bản V1.0!`);
+      openProjectModule(code, "uat", 0);
+      showToast(`Chúc mừng! Dự án ${code} đã chính thức Ký nghiệm thu & Bàn giao V1.0!`);
+    }
+
+    function addProjectCR(code) {
+      const p = projectsData[code];
+      const desc = document.getElementById("newCrDesc").value.trim();
+      if (!desc) { showToast("Vui lòng nhập nội dung Change Request!"); return; }
+      const impact = document.getElementById("newCrImpact").value.trim() || "+2 ngày công";
+      const target = document.getElementById("newCrTarget").value;
+      const id = "CR-" + (10 + p.crs.length);
+      p.crs.unshift({ id, desc, impact, target, status: "Chờ phê duyệt", pending: true });
+      p.logs.unshift(`Vừa xong — Tạo Change Request ${id}: "${desc}" (Đích: ${target}).`);
+      openProjectModule(code, "releases", 1);
+      showToast(`Đã tạo ${id} chờ phê duyệt!`);
+    }
+
+    function approveCRItem(code, id) {
+      const p = projectsData[code];
+      const cr = p.crs.find(c => c.id === id);
+      if (cr) {
+        const tgt = cr.target || "V2";
+        cr.pending = false;
+        cr.status = `Đã duyệt → ${tgt}`;
+        const newFid = "F-0" + (p.scope.length + 1);
+        p.scope.push({ id: newFid, name: `${cr.desc} (Từ ${cr.id})`, ac: `Đáp ứng đặc tả ${cr.id} trong phiên bản ${tgt}.`, ver: tgt, uat: "none" });
+        p.logs.unshift(`Vừa xong — Phê duyệt ${id} (${tgt}) → Tự động thêm chức năng ${newFid} vào Danh sách Chức năng.`);
+      }
+      openProjectModule(code, "releases", 1);
+      showToast(`Đã duyệt ${id} & TỰ ĐỘNG THÊM chức năng mới vào bảng Danh sách Chức năng!`);
+    }
+
+    function addProjectComment(code) {
+      const p = projectsData[code];
+      const text = document.getElementById("newCommentText").value.trim();
+      if (!text) { showToast("Vui lòng nhập nội dung trao đổi/quyết định!"); return; }
+      const tag = document.getElementById("newCommentTag").value;
+      const author = roleMeta[currentRole].name;
+      p.comments.unshift({ author, time: "Vừa xong", tag, text });
+      p.logs.unshift(`Vừa xong — ${author} ghi nhận [${tag}]: "${text}".`);
+      openProjectModule(code, "reports", 1);
+      showToast("Đã lưu ghi nhận quyết định vào dự án & Audit Log!");
+    }
+
+    function addLinkedTask(code) {
+      const p = projectsData[code];
+      const title = document.getElementById("newTaskTitle").value.trim();
+      if (!title) { showToast("Vui lòng nhập tên đầu việc trước khi thêm!"); return; }
+      const feature = document.getElementById("newTaskFeature").value;
+      const assignee = document.getElementById("newTaskAssignee").value;
+      const start = Math.max(1, Math.min(28, parseInt(document.getElementById("newTaskStart").value) || 18));
+      const end = Math.max(start, Math.min(28, parseInt(document.getElementById("newTaskEnd").value) || start + 4));
+      const newId = "ST-0" + (p.items.length + 1);
+      p.items.push({ id: newId, feature, sprint: "Sprint 2", title, assignee, side: "Công nghệ", start, end, pts: 3, status: "doing" });
+      p.logs.unshift(`Vừa xong — Thêm đầu việc ${newId} (${feature}) giao cho ${assignee} (${start}/12–${end}/12).`);
+      openProjectModule(code, "schedule", 0);
+      showToast(`Đã thêm ${newId} và tự động đồng bộ sang Gantt, Kanban & Báo cáo!`);
+    }
+
+    function updateTaskField(code, idx, field, val) {
+      const p = projectsData[code];
+      p.items[idx][field] = val;
+      p.logs.unshift(`Vừa xong — Cập nhật ${p.items[idx].id}: ${field === 'assignee' ? 'Phân công cho ' + val : 'Đổi trạng thái → ' + val}.`);
+      openProjectModule(code, "schedule", 0);
+      showToast("Đã đồng bộ sang Biểu đồ Gantt, Bảng Kanban & Tiến độ dự án!");
+    }
+
+    function updateTaskFieldGlobal(code, idx, val) {
+      const p = projectsData[code];
+      p.items[idx].status = val;
+      p.logs.unshift(`Vừa xong — Cập nhật nhanh từ "Việc của tôi": ${p.items[idx].id} → ${val}.`);
+      openGlobal("mytasks");
+      showToast(`Đã cập nhật ${p.items[idx].id} (${code}) & đồng bộ sang Gantt, Kanban!`);
+    }
+
+    function moveKanbanCard(code, idx, newStatus) {
+      if (!newStatus || newStatus === "undefined") return;
+      const p = projectsData[code];
+      p.items[idx].status = newStatus;
+      p.logs.unshift(`Vừa xong — Chuyển thẻ Kanban ${p.items[idx].id} → ${newStatus}.`);
+      openProjectModule(code, "schedule", 2);
+      showToast(`Đã chuyển ${p.items[idx].id} sang cột mới & cập nhật Biểu đồ Gantt!`);
+    }
+
+    function markUat(code, featureId, passed) {
+      const p = projectsData[code];
+      const f = p.scope.find(x => x.id === featureId);
+      if (f) f.uat = passed ? "passed" : "failed";
+      if (!passed) {
+        const issId = "ISS-" + (15 + p.uat.length);
+        const stId = "ST-0" + (p.items.length + 1);
+        p.uat.unshift({ id: issId, desc: `Lỗi phát hiện khi UAT chức năng ${featureId}: ${f.name}`, label: "Lỗi nghiêm trọng", lCls: "b-red", action: `Đã tự tạo đầu việc ${stId} giao ${p.techLead}` });
+        p.items.push({ id: stId, feature: featureId, sprint: "Sprint 2", title: `Sửa lỗi UAT (${issId}) cho ${featureId}`, assignee: p.techLead, side: "Công nghệ", start: 18, end: 21, pts: 3, status: "doing" });
+        p.logs.unshift(`Vừa xong — Báo lỗi UAT ${featureId} → Tự tạo ${issId} & đầu việc ${stId} trên Kanban/Gantt.`);
+        openProjectModule(code, "uat", 0);
+        showToast(`Đã mở lỗi ${issId} VÀ tự tạo đầu việc ${stId} lên Gantt & Kanban cho ${p.techLead}!`);
+      } else {
+        p.logs.unshift(`Vừa xong — Nghiệm thu ${featureId}: Đạt ✓.`);
+        openProjectModule(code, "uat", 0);
+        showToast(`Đã xác nhận ${featureId} đạt nghiệm thu UAT & đồng bộ về Tổng quan!`);
+      }
+    }
+
+    function submitIntakeReq() {
+      const title = document.getElementById("newReqTitle").value.trim();
+      if (!title) { showToast("Vui lòng nhập tên yêu cầu!"); return; }
+      const dept = document.getElementById("newReqDept").value;
+      const problem = document.getElementById("newReqProblem").value.trim() || "Tối ưu quy trình xử lý thủ công";
+      const id = "REQ-" + (11 + intakeRequests.length);
+      intakeRequests.unshift({ id, dept, title, problem, owner: "Đầu mối " + dept, status: "Chờ Công nghệ đánh giá", cls: "b-amber", pending: true });
+      openGlobal("intake");
+      showToast(`Đã gửi ${id} lên Cổng Tiếp nhận chờ Công nghệ thẩm định!`);
+    }
+
+    function toggleTemplate(code) {
+      const p = projectsData[code];
+      p.template = p.template === "quick" ? "standard" : "quick";
+      p.logs.unshift(`Vừa xong — Đổi mẫu dự án sang chế độ ${p.template === 'quick' ? 'Nhanh (Tool nhỏ - rút gọn 4 mục)' : 'Chuẩn (Hệ thống đầy đủ 6 mục)'}.`);
+      openProjectModule(code, "overview", 0);
+      showToast(`Đã đổi ${code} sang Mẫu ${p.template === 'quick' ? 'Nhanh (gọn nhẹ cho tool nhỏ)' : 'Chuẩn (đầy đủ 6 phân hệ)'}!`);
+    }
+
+    function toggleOnHold(code) {
+      const p = projectsData[code];
+      p.onHold = !p.onHold;
+      if (p.onHold) {
+        p.status = "Tạm dừng (On Hold)";
+        p.statusClass = "b-gray";
+        p.logs.unshift("Vừa xong — Chuyển dự án sang Tạm dừng (On Hold) & tự động đóng băng đồng hồ SLA.");
+        showToast(`Đã Tạm dừng ${code} & đóng băng đồng hồ đếm quá hạn SLA!`);
+      } else {
+        p.status = "Đang triển khai";
+        p.statusClass = "b-blue";
+        p.logs.unshift("Vừa xong — Tiếp tục triển khai dự án & mở lại đồng hồ theo dõi SLA.");
+        showToast(`Đã tiếp tục triển khai ${code}!`);
+      }
+      openProjectModule(code, "overview", 0);
+    }
+
+    function openHotfix(code) {
+      const p = projectsData[code];
+      const issId = "HF-" + (p.uat.length + 1);
+      const stId = "ST-0" + (p.items.length + 1);
+      p.uat.unshift({ id: issId, desc: "Lỗi khẩn cấp trên môi trường vận hành V1 (Production Hotfix)", label: "Lỗi nghiêm trọng", lCls: "b-red", action: `Đang xử lý nóng trong ${stId} (V1.0.1)` });
+      p.items.push({ id: stId, feature: p.scope[0].id, sprint: "Hotfix", title: `Hotfix khẩn cấp (${issId}) cho V1.0.1`, assignee: p.techLead, side: "Công nghệ", start: 25, end: 26, pts: 2, status: "doing", dep: "" });
+      p.releases.unshift({ ver: "V1.0.1", desc: `Hotfix khẩn cấp (${issId}) sau bàn giao V1`, st: "Đang sửa nóng", cls: "b-red" });
+      p.logs.unshift(`Vừa xong — Mở phiếu Hotfix khẩn cấp ${issId} (V1.0.1) & tự tạo đầu việc ${stId} cho ${p.techLead}.`);
+      openProjectModule(code, "uat", 1);
+      showToast(`Đã mở Hotfix V1.0.1 (${issId}) & đẩy thẳng lên Gantt/Kanban không cần qua lại 7 bước!`);
+    }
+
+    function sendReminder(code, person) {
+      const p = projectsData[code];
+      const link = `https://qlda.noibo.vn/admin/projects/${code}/uat`;
+      p.logs.unshift(`Vừa xong — Gửi nhắc việc qua Email/Zalo Webhook tới ${person} (Link: ${link}).`);
+      showToast(`Đã gửi link duyệt trực tiếp tới ${person} qua Zalo/Email!`);
+    }
+
+    // AI Agent Actions (Demonstrating AI-Native Operating Model inside Workspace)
+    function setAiPreset(code, presetKey) {
+      const p = projectsData[code];
+      const idea = ensureProjectIdea(p);
+      idea.preset = presetKey;
+      idea.activeBlocks = [...AI_PRESETS[presetKey].blocks];
+      openProjectModule(code, "ideation", 0);
+      showToast(`AI đã đổi bố cục trình bày sang: ${AI_PRESETS[presetKey].label}`);
+    }
+
+    function toggleAiBlock(code, blkId) {
+      const p = projectsData[code];
+      const idea = ensureProjectIdea(p);
+      if (idea.activeBlocks.includes(blkId)) {
+        idea.activeBlocks = idea.activeBlocks.filter(b => b !== blkId);
+      } else {
+        idea.activeBlocks.push(blkId);
+      }
+      openProjectModule(code, "ideation", 0);
+    }
+
+    function ingestProjectIdea(code) {
+      const p = projectsData[code];
+      const idea = ensureProjectIdea(p);
+      const txt = document.getElementById("rawIdeaInput").value.trim();
+      if (!txt) return;
+      idea.rawIdea = txt;
+      idea.version += 1;
+      p.why.solution = txt;
+      idea.aiPitch.features.push(`Cập nhật v${idea.version}: Đã tinh chỉnh theo góp ý của các bên.`);
+      idea.aiSummary = `AI Bot đã cập nhật hồ sơ trình bày ${code} sang bản v${idea.version}. Sẵn sàng để các bên xem lại & bấm Chốt Ý tưởng!`;
+      p.logs.unshift(`Vừa xong — Đội Công nghệ nạp Ý tưởng v${idea.version} → [AI Bot] dựng lại Bản trình bày trực quan.`);
+      openProjectModule(code, "ideation", 0);
+      showToast(`Đã nạp Ý tưởng v${idea.version} vào ${code} — AI Bot đã cập nhật Bản trình bày!`);
+    }
+
+    function addProjectIdeaFeedback(code) {
+      const p = projectsData[code];
+      const idea = ensureProjectIdea(p);
+      const txt = document.getElementById("newIdeaFeedback").value.trim();
+      if (!txt) { showToast("Vui lòng nhập nội dung góp ý!"); return; }
+      const author = roleMeta[currentRole].name;
+      idea.feedbacks.unshift({ author, time: "Vừa xong", text: txt });
+      idea.aiSummary = `AI Bot vừa tổng hợp ${idea.feedbacks.length} góp ý (mới nhất từ ${author}: "${txt}") gửi về cho Đội Công nghệ điều chỉnh.`;
+      p.logs.unshift(`Vừa xong — ${author} gửi góp ý Ý tưởng → [AI Bot] tự động tổng hợp gửi Công nghệ.`);
+      openProjectModule(code, "ideation", 2);
+      showToast("Đã gửi góp ý — AI Bot đã tự động tổng hợp gửi về cho Đội Công nghệ!");
+    }
+
+    function approveProjectIdea(code) {
+      const p = projectsData[code];
+      const idea = ensureProjectIdea(p);
+      idea.approved = true;
+      if (p.stageIdx < 3) p.stageIdx = 3;
+      p.status = "AI đã sinh Thiết kế & Kế hoạch (Chờ duyệt)";
+      p.statusClass = "b-purple";
+      p.logs.unshift(`Vừa xong — [Con người] Chốt Ý tưởng v${idea.version} → [AI BA/SA & PM Bot] tự động sinh Thiết kế & Kế hoạch Gantt chính thức!`);
+      openProjectModule(code, "design", 0);
+      showToast(`Đã CHỐT Ý tưởng ${code}! Văn phòng AI đã sinh Thiết kế & Kế hoạch chính thức ngay trong dự án!`);
+    }
+
+    function runAiBA(code) {
+      const p = projectsData[code];
+      const newFid = "F-0" + (p.scope.length + 1);
+      p.scope.push({
+        id: newFid,
+        name: "Xuất báo cáo tổng hợp & nhật ký kiểm tra (Đề xuất bởi AI BA)",
+        ac: "Xuất file Excel/PDF trong ≤ 5 giây, đầy đủ dấu thời gian và người thao tác.",
+        ver: "V1.1",
+        uat: "none"
+      });
+      p.docs.unshift({ title: `Tài liệu Phân tích BRD/AC (${newFid}) — AI BA soạn`, type: "AI Generated BRD", ver: "v1.3", approver: p.deptLead, status: "Chờ xác nhận", cls: "b-amber", pending: true });
+      p.logs.unshift(`Vừa xong — [AI BA Agent] đã phân tích & sinh chức năng ${newFid} kèm AC + bản thảo BRD chờ ${p.deptLead} duyệt.`);
+      openProjectModule(code, "overview", 1);
+      showToast(`[AI BA] Đã sinh ${newFid} + Tiêu chí AC & bản thảo BRD chờ phòng ban duyệt!`);
+    }
+
+    function runAiArchitect(code) {
+      const p = projectsData[code];
+      p.erd.push({ head: "ai_audit_snapshots (AI SA đề xuất)", body: "id, entity_type, entity_id<br/>snapshot_json, checksum, created_at" });
+      p.logs.unshift(`Vừa xong — [AI Architect Agent] đã rà soát kiến trúc & bổ sung bảng ai_audit_snapshots vào ERD của ${code}.`);
+      openProjectModule(code, "design", 2);
+      showToast(`[AI Architect] Đã tối ưu ERD & cập nhật trực tiếp sơ đồ kiến trúc của ${code}!`);
+    }
+
+    function runAiPM(code) {
+      const p = projectsData[code];
+      const lastItem = p.items[p.items.length - 1];
+      const stId = "ST-0" + (p.items.length + 1);
+      p.items.push({
+        id: stId,
+        feature: p.scope[0].id,
+        sprint: "Sprint 2",
+        title: "Chuẩn bị tài liệu HDSD & Đào tạo phòng ban (AI PM tự chia)",
+        assignee: p.techLead,
+        side: "Công nghệ",
+        start: 22,
+        end: 26,
+        pts: 3,
+        status: "backlog",
+        dep: lastItem ? lastItem.id : ""
+      });
+      p.logs.unshift(`Vừa xong — [AI PM Agent] tự động chia đầu việc ${stId} (chặn bởi ${lastItem ? lastItem.id : '—'}) & cập nhật Biểu đồ Gantt.`);
+      openProjectModule(code, "schedule", 1);
+      showToast(`[AI PM] Đã tự chia đầu việc ${stId}, gắn phụ thuộc & vẽ lại Biểu đồ Gantt!`);
+    }
+
+    function runAiQA(code) {
+      const p = projectsData[code];
+      const tcId = "TC-" + (10 + p.uat.length);
+      p.uat.unshift({
+        id: tcId,
+        desc: `[AI QA sinh từ AC] Kiểm tra phân quyền truy cập chéo phòng ban & giới hạn dung lượng tệp`,
+        label: "Kịch bản UAT tự động",
+        lCls: "b-blue",
+        action: `Giao ${p.deptLead} kiểm thử theo AC`
+      });
+      p.logs.unshift(`Vừa xong — [AI QA Agent] tự động sinh kịch bản kiểm thử ${tcId} từ Tiêu chí nghiệm thu (AC).`);
+      openProjectModule(code, "uat", 1);
+      showToast(`[AI QA] Đã sinh kịch bản kiểm thử ${tcId} từ tiêu chí AC!`);
+    }
+
+    function decideIntake(id, status, cls, templateMode) {
+      const r = intakeRequests.find(x => x.id === id);
+      if (!r) return;
+      r.status = status; r.cls = cls; r.pending = false;
+      if (templateMode) {
+        const nextNum = Object.keys(projectsData).length + 2;
+        const newCode = "PRJ-0" + nextNum;
+        projectsData[newCode] = {
+          code: newCode,
+          name: r.title,
+          dept: r.dept,
+          coDepts: [],
+          template: templateMode,
+          onHold: false,
+          techLead: "Phạm Dũng",
+          deptLead: r.owner,
+          deadline: "30/01/2027",
+          stageIdx: 2,
+          status: "Đang phân tích",
+          statusClass: "b-blue",
+          waiting: "Chờ Công nghệ (Mới tạo)",
+          waitingClass: "b-blue",
+          version: "V1.0 (Dự kiến)",
+          swimlane: {
+            user: ["Phòng ban cung cấp quy trình hiện tại & dữ liệu mẫu", "Xác nhận tài liệu phạm vi V1", "Kiểm thử UAT & nghiệm thu bàn giao"],
+            sys: ["Tự động hóa xử lý dữ liệu đầu vào theo quy tắc", "Tổng hợp báo cáo & lưu lịch sử thao tác", "Cảnh báo hạn phản hồi giữa 2 bên"],
+            tech: ["Phân tích yêu cầu & thiết kế giải pháp V1", "Phát triển Sprint 1 & Tech Testing"]
+          },
+          archCore: ["Module Nghiệp vụ " + r.dept, "Auto Processing Service", "RBAC & Audit Log"],
+          archStack: "Laravel + Filament + MySQL",
+          why: { problem: r.problem, solution: "Xây dựng " + r.title + " tập trung và tự động hóa cho " + r.dept + ".", goal: "Giảm thao tác thủ công và chuẩn hóa dữ liệu vận hành." },
+          erd: [
+            { head: "main_records", body: "id, dept_id, created_by<br/>payload_data, status, created_at" },
+            { head: "approval_logs", body: "id, record_id, approver_id<br/>decision, approved_at" }
+          ],
+          comments: [{ author: "Phạm Dũng (Công nghệ)", time: "Vừa xong", tag: "Quyết định", text: `Đã tiếp nhận từ ${r.id} (${templateMode === 'quick' ? 'Mẫu Nhanh' : 'Mẫu Chuẩn'}) và khởi tạo ${newCode}.` }],
+          scope: [{ id: "F-01", name: r.title + " (Phạm vi lõi V1)", ac: "Chạy ổn định trên dữ liệu thực tế của " + r.dept + ".", ver: "V1", uat: "none" }],
+          members: [
+            { name: "Phạm Dũng", role: "Đầu mối Công nghệ", side: "Công nghệ", perm: "Toàn quyền dự án" },
+            { name: r.owner, role: "Đầu mối Phòng ban", side: r.dept, perm: "Xác nhận Scope & Nghiệm thu" }
+          ],
+          items: [
+            { id: "ST-01", feature: "F-01", sprint: "Sprint 0", title: "Khảo sát & Soạn tài liệu Scope V1", assignee: "Phạm Dũng", side: "Công nghệ", start: 17, end: 22, pts: 3, status: "doing", dep: "" }
+          ],
+          docs: [{ title: "Phiếu yêu cầu ban đầu (" + r.id + ")", type: "Intake", ver: "v1.0", approver: r.owner, status: "Đã xác nhận", cls: "b-green", pending: false }],
+          uat: [{ id: "—", desc: "Dự án mới khởi tạo, chưa tới giai đoạn UAT.", label: "Chưa mở UAT", lCls: "b-gray", action: "Mở ở Giai đoạn 5" }],
+          releases: [{ ver: "V1.0", desc: "Chức năng cốt lõi giải quyết bài toán " + r.dept, st: "Đang phân tích", cls: "b-blue" }],
+          crs: [],
+          report: { waitTech: "0 ngày", waitDept: "0 ngày", overdue: 0 },
+          logs: [`Vừa xong — Tự động khởi tạo dự án ${newCode} (${templateMode === 'quick' ? 'Mẫu Nhanh' : 'Mẫu Chuẩn'}) từ ${r.id}.`]
+        };
+        openProjectModule(newCode, "overview", 0);
+        showToast(`Đã tạo ${newCode} theo Mẫu ${templateMode === 'quick' ? 'Nhanh (gọn nhẹ)' : 'Chuẩn (6 phân hệ)'}!`);
+      } else {
+        openGlobal("intake");
+        showToast(`Đã thẩm định ${id}: ${status}`);
+      }
+    }
+
+    // Role switcher
+    const roleMeta = {
+      manager: {
+        name: "Nguyễn Minh Tuấn",
+        role: "Vai trò: Ban quản lý",
+        banner: "<strong>Góc nhìn Ban quản lý:</strong> Hiển thị toàn bộ cây dự án công ty, cảnh báo điểm nghẽn đang chờ từng bên và danh sách việc cần phê duyệt."
+      },
+      tech: {
+        name: "Phạm Dũng",
+        role: "Vai trò: Quản trị / Thành viên Công nghệ",
+        banner: "<strong>Góc nhìn Phòng Công nghệ:</strong> Tập trung vào các dự án được giao trong cây bên trái, công việc, Tech Test và phân loại UAT."
+      },
+      dept: {
+        name: "Lê Thu Hà",
+        role: "Vai trò: Phòng Pháp chế (Đối tác)",
+        banner: "<strong>Góc nhìn Phòng ban đối tác:</strong> Cây bên trái chỉ hiển thị các dự án thuộc Phòng Pháp chế; nổi bật các tài liệu cần xác nhận và mục cần kiểm thử UAT."
+      }
+    };
+
+    document.querySelectorAll(".role-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".role-btn").forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+        currentRole = btn.dataset.role;
+        const r = roleMeta[currentRole];
+        document.getElementById("sbUser").innerHTML = `<strong>${r.name}</strong>${r.role}`;
+        document.getElementById("roleBanner").innerHTML = r.banner;
+        if (currentRole === "dept" && activeView.type === "project" && activeView.projectId !== "PRJ-01") {
+          openProjectModule("PRJ-01", "overview", 0);
+        } else if (activeView.type === "global") {
+          openGlobal(activeView.id);
+        } else {
+          openProjectModule(activeView.projectId, activeView.moduleId, activeView.subTab);
+        }
+        showToast(currentRole === "dept" ? "Đã chuyển sang Phòng Pháp chế — Cây dự án tự động ẩn các dự án phòng ban khác!" : "Đã chuyển sang " + r.role);
+      });
+    });
+
+    // Init default view: open PRJ-01 overview so user immediately sees the tree structure!
+    openProjectModule("PRJ-01", "overview");
+
+    let toastTimer;
+    function showToast(msg) {
+      const t = document.getElementById("toast");
+      t.textContent = msg;
+      t.classList.add("show");
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => t.classList.remove("show"), 3200);
+    }
+  </script>
+</body>
+</html>
