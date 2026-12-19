@@ -3,6 +3,7 @@ dist/
 .env
 *.sqlite
 *.sqlite-journal
+*.zip
 *.log
 .DS_Store
 Thumbs.db

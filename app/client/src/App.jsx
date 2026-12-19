@@ -1,9 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  Activity,
   AlertCircle,
   ArrowRight,
   Bell,
   Building2,
+  Calendar,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
@@ -19,10 +21,15 @@ import {
   Mail,
   Menu,
   Plus,
+  Printer,
   RefreshCw,
   RotateCcw,
+  SlidersHorizontal,
+  Sparkles,
   UserCheck,
+  Users,
   X,
+  Zap,
 } from 'lucide-react';
 import {
   createIntake,
@@ -38,6 +45,9 @@ import IdeationStudio from './components/IdeationStudio';
 import AgileBoard from './components/AgileBoard';
 import UatSignoff from './components/UatSignoff';
 import ProjectCoreTabs, { calcProjectProgress } from './components/ProjectCoreTabs';
+import AiDailyPulse from './components/AiDailyPulse';
+import AiOfficeHub from './components/AiOfficeHub';
+import AiSettingsPage from './components/AiSettingsPage';
 
 const PROJECT_MODULES = [
   { id: 'ideation', label: '0. Ý tưởng & Trình bày AI' },
@@ -116,6 +126,24 @@ function getBadgeClass(cls) {
   }
 }
 
+function getPriorityBadgeClass(priority) {
+  switch (priority) {
+    case 'Cao':
+      return 'bg-rose-50 text-rose-700';
+    case 'Thấp':
+      return 'bg-slate-100 text-slate-600';
+    case 'Trung bình':
+    default:
+      return 'bg-amber-50 text-amber-700';
+  }
+}
+
+function formatTodayDate() {
+  const d = new Date();
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}`;
+}
+
 function formatDays(val) {
   if (typeof val === 'number') return `${val} ngày`;
   return val || '0 ngày';
@@ -127,6 +155,20 @@ function formatNow() {
   return `${pad(d.getDate())}/${pad(d.getMonth() + 1)} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
+function normalizeName(n) {
+  return String(n || '').replace(/\s*\([^)]*\)\s*$/, '').trim();
+}
+
+function isV1Feature(ver) {
+  const v = String(ver || '').trim().toUpperCase();
+  return v === 'V1' || v === 'V1.0';
+}
+
+function isUatPassed(uat) {
+  const u = String(uat || '').trim().toLowerCase();
+  return u === 'passed' || u === 'đạt' || (u.includes('đạt') && !u.includes('chưa'));
+}
+
 export default function App() {
   const [currentUser, setCurrentUser] = useState(loadStoredUser);
   const [loginEmail, setLoginEmail] = useState('');
@@ -134,7 +176,20 @@ export default function App() {
   const [loginError, setLoginError] = useState('');
   const [loginBusy, setLoginBusy] = useState(false);
 
-  const [state, setState] = useState({ dbMode: 'loading', intakeRequests: [], projects: [] });
+  const [state, setState] = useState({
+    dbMode: 'loading',
+    intakeRequests: [],
+    projects: [],
+    warRoomThreads: [],
+    webhookConfig: { url: '', enabled: false },
+    aiEngine: 'local',
+    aiConfig: null,
+    aiRoles: [],
+    aiProviders: [],
+    aiProviderPresets: null,
+    aiLimits: null,
+    aiUsage: [],
+  });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [expandedProject, setExpandedProject] = useState('PRJ-01');
@@ -143,8 +198,13 @@ export default function App() {
     id: 'dashboard',
     projectCode: null,
     moduleId: null,
+    subTab: 0,
+    navKey: 0,
   });
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [dashboardTab, setDashboardTab] = useState(0);
+  const [myTasksScope, setMyTasksScope] = useState('team');
+  const [myTasksProject, setMyTasksProject] = useState('ALL');
   const [toast, setToast] = useState(null);
   const [reportModal, setReportModal] = useState(null);
   const [commentTarget, setCommentTarget] = useState(null);
@@ -154,7 +214,10 @@ export default function App() {
   const [intakeModalOpen, setIntakeModalOpen] = useState(false);
   const [reqTitle, setReqTitle] = useState('');
   const [reqDept, setReqDept] = useState('Phòng Pháp chế');
+  const [reqPriority, setReqPriority] = useState('Trung bình');
   const [reqProblem, setReqProblem] = useState('');
+  const [aiDrawerOpen, setAiDrawerOpen] = useState(false);
+  const [aiDrawerMode, setAiDrawerMode] = useState('chat');
 
   const role = currentUser?.role || 'dept';
 
@@ -177,6 +240,21 @@ export default function App() {
         dbMode: data.dbMode || 'memory',
         intakeRequests: Array.isArray(data.intakeRequests) ? data.intakeRequests : [],
         projects: Array.isArray(data.projects) ? data.projects : [],
+        warRoomThreads: Array.isArray(data.warRoomThreads) ? data.warRoomThreads : [],
+        webhookConfig:
+          data.webhookConfig && typeof data.webhookConfig === 'object'
+            ? { url: data.webhookConfig.url || '', enabled: Boolean(data.webhookConfig.enabled) }
+            : { url: '', enabled: false },
+        aiEngine: data.aiEngine || 'local',
+        aiConfig: data.aiConfig && typeof data.aiConfig === 'object' ? data.aiConfig : null,
+        aiRoles: Array.isArray(data.aiRoles) ? data.aiRoles : [],
+        aiProviders: Array.isArray(data.aiProviders) ? data.aiProviders : [],
+        aiProviderPresets:
+          data.aiProviderPresets && typeof data.aiProviderPresets === 'object'
+            ? data.aiProviderPresets
+            : null,
+        aiLimits: data.aiLimits && typeof data.aiLimits === 'object' ? data.aiLimits : null,
+        aiUsage: Array.isArray(data.aiUsage) ? data.aiUsage : [],
       });
       if (data.projects?.length > 0) {
         setExpandedProject((prev) => prev || data.projects[0].code);
@@ -266,30 +344,51 @@ export default function App() {
     [visibleIntake]
   );
 
-  const myTasks = useMemo(() => {
-    const rows = [];
+  const { myExactTasks, teamTasks } = useMemo(() => {
+    const exact = [];
+    const team = [];
+    const meNorm = normalizeName(currentUser?.name).toLowerCase();
+
     visibleProjects.forEach((p) => {
       (p.items || []).forEach((item, idx) => {
+        const assigneeNorm = normalizeName(item.assignee).toLowerCase();
+        const isMine = Boolean(meNorm && assigneeNorm && assigneeNorm === meNorm);
+
         if (role === 'manager') {
-          if (item.status !== 'done') rows.push({ project: p, item, idx });
+          if (item.status !== 'done') {
+            team.push({ project: p, item, idx });
+            if (isMine) exact.push({ project: p, item, idx });
+          }
         } else if (role === 'tech') {
           const isTechTask =
-            item.side === 'tech' ||
-            item.side === 'Công nghệ' ||
-            String(item.assignee || '').includes('Quân') ||
-            String(item.assignee || '').includes('Dũng');
-          if (isTechTask && item.status !== 'done') rows.push({ project: p, item, idx });
+            item.side === 'tech' || item.side === 'Công nghệ' || isMine;
+          if (isTechTask && item.status !== 'done') {
+            team.push({ project: p, item, idx });
+            if (isMine) exact.push({ project: p, item, idx });
+          }
         } else {
           const isDeptTask =
-            item.side === 'dept' ||
-            item.side === 'Phòng ban' ||
-            String(item.assignee || '').includes(currentUser?.name?.split(' ').slice(-1)[0] || 'Hà');
-          if (isDeptTask) rows.push({ project: p, item, idx });
+            item.side === 'dept' || item.side === 'Phòng ban' || isMine;
+          if (isDeptTask) {
+            team.push({ project: p, item, idx });
+            if (isMine) exact.push({ project: p, item, idx });
+          }
         }
       });
     });
-    return rows;
+
+    return { myExactTasks: exact, teamTasks: team };
   }, [visibleProjects, role, currentUser?.name]);
+
+  const myTasks = useMemo(() => {
+    if (role === 'dept') return teamTasks;
+    return myTasksScope === 'mine' ? myExactTasks : teamTasks;
+  }, [role, myTasksScope, myExactTasks, teamTasks]);
+
+  const filteredMyTasks = useMemo(() => {
+    if (myTasksProject === 'ALL') return myTasks;
+    return myTasks.filter(({ project }) => project.code === myTasksProject);
+  }, [myTasks, myTasksProject]);
 
   useEffect(() => {
     if (activeView.type === 'project') {
@@ -300,19 +399,39 @@ export default function App() {
     }
   }, [visibleProjects, activeView.type, activeView.projectCode]);
 
+  useEffect(() => {
+    if (activeView.type === 'global' && activeView.id === 'ai-settings' && role === 'dept') {
+      setActiveView({ type: 'global', id: 'dashboard', projectCode: null, moduleId: null });
+    }
+  }, [activeView.type, activeView.id, role]);
+
   const activeProject = useMemo(() => {
     if (activeView.type !== 'project') return null;
     return visibleProjects.find((p) => p.code === activeView.projectCode) || null;
   }, [activeView, visibleProjects]);
 
   const applyServerState = useCallback((res) => {
-    if (res && Array.isArray(res.projects)) {
-      setState({
-        dbMode: res.dbMode || 'memory',
-        intakeRequests: Array.isArray(res.intakeRequests) ? res.intakeRequests : [],
-        projects: res.projects,
-      });
-    }
+    if (!res || typeof res !== 'object') return;
+    setState((prev) => ({
+      dbMode: res.dbMode || prev.dbMode || 'memory',
+      intakeRequests: Array.isArray(res.intakeRequests) ? res.intakeRequests : prev.intakeRequests,
+      projects: Array.isArray(res.projects) ? res.projects : prev.projects,
+      warRoomThreads: Array.isArray(res.warRoomThreads) ? res.warRoomThreads : prev.warRoomThreads,
+      webhookConfig:
+        res.webhookConfig && typeof res.webhookConfig === 'object'
+          ? { url: res.webhookConfig.url || '', enabled: Boolean(res.webhookConfig.enabled) }
+          : prev.webhookConfig,
+      aiEngine: res.aiEngine || prev.aiEngine || 'local',
+      aiConfig: res.aiConfig && typeof res.aiConfig === 'object' ? res.aiConfig : prev.aiConfig,
+      aiRoles: Array.isArray(res.aiRoles) ? res.aiRoles : prev.aiRoles,
+      aiProviders: Array.isArray(res.aiProviders) ? res.aiProviders : prev.aiProviders,
+      aiProviderPresets:
+        res.aiProviderPresets && typeof res.aiProviderPresets === 'object'
+          ? res.aiProviderPresets
+          : prev.aiProviderPresets,
+      aiLimits: res.aiLimits && typeof res.aiLimits === 'object' ? res.aiLimits : prev.aiLimits,
+      aiUsage: Array.isArray(res.aiUsage) ? res.aiUsage : prev.aiUsage,
+    }));
   }, []);
 
   const handlePatchByCode = useCallback(
@@ -320,8 +439,13 @@ export default function App() {
       try {
         const res = await patchProject(code, patch, logMessage);
         applyServerState(res);
+        if (res?.autoEscalated) {
+          showToast('AI đã tự động báo sự cố mới lên Phòng làm việc chung!', 'warn');
+        }
+        return res;
       } catch (err) {
         showToast(`Lỗi cập nhật ${code}: ${err.message}`, 'error');
+        return null;
       }
     },
     [applyServerState, showToast]
@@ -329,8 +453,8 @@ export default function App() {
 
   const handlePatchActiveProject = useCallback(
     async (patch, logMessage) => {
-      if (!activeProject) return;
-      await handlePatchByCode(activeProject.code, patch, logMessage);
+      if (!activeProject) return null;
+      return handlePatchByCode(activeProject.code, patch, logMessage);
     },
     [activeProject, handlePatchByCode]
   );
@@ -370,23 +494,39 @@ export default function App() {
         resolved: false,
       };
       const nextComments = [newComment, ...(activeProject.comments || [])];
-      await handlePatchActiveProject(
+      const res = await handlePatchActiveProject(
         { comments: nextComments },
         `${currentUser.name} góp ý tại "${location}" [${newComment.tag}]: "${text}"`
       );
-      showToast('Đã lưu ý kiến vào mục Tổng hợp Ý kiến');
+      if (res && !res.autoEscalated) {
+        showToast('Đã lưu ý kiến vào mục Tổng hợp Ý kiến');
+      }
     },
     [activeProject, currentUser, handlePatchActiveProject, showToast]
   );
 
   const openGlobal = (id) => {
-    setActiveView({ type: 'global', id, projectCode: null, moduleId: null });
+    setActiveView((prev) => ({
+      type: 'global',
+      id,
+      projectCode: null,
+      moduleId: null,
+      subTab: 0,
+      navKey: (prev.navKey || 0) + 1,
+    }));
     setMobileMenuOpen(false);
   };
 
-  const openProjectModule = (projectCode, moduleId) => {
+  const openProjectModule = (projectCode, moduleId, subTab = 0) => {
     setExpandedProject(projectCode);
-    setActiveView({ type: 'project', id: null, projectCode, moduleId });
+    setActiveView((prev) => ({
+      type: 'project',
+      id: null,
+      projectCode,
+      moduleId,
+      subTab: typeof subTab === 'number' ? subTab : 0,
+      navKey: (prev.navKey || 0) + 1,
+    }));
     setMobileMenuOpen(false);
   };
 
@@ -418,11 +558,14 @@ export default function App() {
       const res = await createIntake({
         title: reqTitle.trim(),
         dept: role === 'dept' ? currentUser.dept : reqDept,
+        priority: reqPriority,
+        createdAt: formatTodayDate(),
         problem: reqProblem.trim() || 'Cần số hóa quy trình nghiệp vụ nhằm giảm thao tác thủ công.',
         owner: currentUser.name,
       });
       applyServerState(res);
       setReqTitle('');
+      setReqPriority('Trung bình');
       setReqProblem('');
       setIntakeModalOpen(false);
       showToast('Đã gửi yêu cầu mới');
@@ -459,29 +602,41 @@ export default function App() {
     const nextItems = (project.items || []).map((it, i) =>
       i === itemIdx ? { ...it, status: nextStatus } : it
     );
-    await handlePatchByCode(
+    const res = await handlePatchByCode(
       project.code,
       { items: nextItems },
       `${currentUser.name} chuyển trạng thái ${project.items[itemIdx].id} sang "${TASK_STATUS_LABEL[nextStatus]}".`
     );
-    showToast(`Đã cập nhật ${project.items[itemIdx].id}`);
+    if (res && !res.autoEscalated) {
+      showToast(`Đã cập nhật ${project.items[itemIdx].id}`);
+    }
   };
 
   const handleSendReminder = async (project) => {
-    await handlePatchByCode(
+    const res = await handlePatchByCode(
       project.code,
       {},
       `${currentUser.name} gửi nhắc việc Zalo/Email tới ${project.deptLead} (${project.waiting}).`
     );
-    showToast(`Đã gửi nhắc việc tới ${project.deptLead}`);
+    if (res && !res.autoEscalated) {
+      showToast(`Đã gửi nhắc việc tới ${project.deptLead}`);
+    }
   };
 
   const handleResetDemo = async () => {
+    if (!window.confirm('Khôi phục toàn bộ dữ liệu mẫu ban đầu?')) return;
     setBusyAction(true);
     try {
       const res = await resetDemo();
       applyServerState(res);
-      setActiveView({ type: 'global', id: 'dashboard', projectCode: null, moduleId: null });
+      setActiveView((prev) => ({
+        type: 'global',
+        id: 'dashboard',
+        projectCode: null,
+        moduleId: null,
+        subTab: 0,
+        navKey: (prev.navKey || 0) + 1,
+      }));
       showToast('Đã khôi phục dữ liệu mẫu');
     } catch (err) {
       showToast(`Không thể reset dữ liệu: ${err.message}`, 'error');
@@ -594,6 +749,7 @@ export default function App() {
         mytasks: 'Việc của tôi',
         intake: 'Tiếp nhận Yêu cầu',
         projects: 'Danh sách Dự án',
+        'ai-settings': 'Cấu hình AI & Vai trò',
       };
       return { parent: 'Toàn hệ thống', current: map[activeView.id] || 'Dashboard' };
     }
@@ -615,7 +771,114 @@ export default function App() {
     0
   );
 
-  const isMysql = String(state.dbMode || '').toLowerCase().includes('mysql');
+  const openWarRoomCount = useMemo(
+    () => (state.warRoomThreads || []).filter((t) => t.status === 'open').length,
+    [state.warRoomThreads]
+  );
+
+  const isMysql = /^mysql/i.test(String(state.dbMode || ''));
+  const dbLabel = isMysql
+    ? 'MySQL Live'
+    : /sqlite/i.test(String(state.dbMode || ''))
+    ? 'SQLite Local'
+    : `DB: ${state.dbMode}`;
+
+  const urgentActions = useMemo(() => {
+    const list = [];
+    if (role === 'dept') {
+      visibleProjects.forEach((p) => {
+        (p.docs || []).forEach((d, idx) => {
+          if (d.pending) {
+            list.push({
+              id: `doc-${p.code}-${idx}`,
+              tag: 'Tài liệu chờ duyệt',
+              tagCls: 'bg-amber-50 text-amber-700',
+              code: p.code,
+              title: `${d.title} (${d.ver})`,
+              cta: 'Xem & Xác nhận',
+              onClick: () => openProjectModule(p.code, 'design', 3),
+            });
+          }
+        });
+        (p.scope || []).forEach((f) => {
+          if (isV1Feature(f.ver) && !isUatPassed(f.uat)) {
+            list.push({
+              id: `uat-${p.code}-${f.id}`,
+              tag: 'Nghiệm thu V1',
+              tagCls: 'bg-sky-50 text-sky-700',
+              code: p.code,
+              title: `${f.id}: ${f.name}`,
+              cta: 'Mở Nghiệm thu',
+              onClick: () => openProjectModule(p.code, 'uat', 0),
+            });
+          }
+        });
+      });
+    } else if (role === 'manager') {
+      visibleIntake.filter(isIntakePending).forEach((req) => {
+        list.push({
+          id: `intake-${req.id}`,
+          tag: 'Tiếp nhận mới',
+          tagCls: 'bg-amber-50 text-amber-700',
+          code: req.id,
+          title: `${req.title} (${req.dept})`,
+          cta: 'Thẩm định',
+          onClick: () => openGlobal('intake'),
+        });
+      });
+      visibleProjects.forEach((p) => {
+        (p.crs || []).forEach((cr, idx) => {
+          if (!/đã duyệt|từ chối|hoàn thành/i.test(String(cr.status || ''))) {
+            list.push({
+              id: `cr-${p.code}-${cr.id || idx}`,
+              tag: 'Change Request',
+              tagCls: 'bg-sky-50 text-sky-700',
+              code: p.code,
+              title: cr.desc || cr.title || `Yêu cầu thay đổi #${idx + 1}`,
+              cta: 'Xem CR',
+              onClick: () => openProjectModule(p.code, 'releases', 1),
+            });
+          }
+        });
+      });
+      (state.warRoomThreads || [])
+        .filter((t) => t.status === 'open')
+        .forEach((th) => {
+          list.push({
+            id: `wr-${th.id}`,
+            tag: 'Phòng AI',
+            tagCls: 'bg-rose-50 text-rose-700',
+            code: th.projectCode,
+            title: th.title,
+            cta: 'Mở Phòng AI',
+            onClick: () => {
+              setAiDrawerMode('warroom');
+              setAiDrawerOpen(true);
+            },
+          });
+        });
+    } else if (role === 'tech') {
+      visibleProjects.forEach((p) => {
+        (p.items || []).forEach((it) => {
+          if (
+            (it.side === 'tech' || it.side === 'Công nghệ') &&
+            (it.status === 'blocked' || it.status === 'waiting')
+          ) {
+            list.push({
+              id: `tech-${p.code}-${it.id}`,
+              tag: it.status === 'blocked' ? 'Bị chặn' : 'Chờ phản hồi',
+              tagCls: it.status === 'blocked' ? 'bg-rose-50 text-rose-700' : 'bg-amber-50 text-amber-700',
+              code: p.code,
+              title: `${it.id}: ${it.title}`,
+              cta: 'Mở Gantt',
+              onClick: () => openProjectModule(p.code, 'schedule', 0),
+            });
+          }
+        });
+      });
+    }
+    return list;
+  }, [role, visibleProjects, visibleIntake, state.warRoomThreads]);
 
   // ==================== LOGIN SCREEN ====================
   if (!currentUser) {
@@ -737,6 +1000,9 @@ export default function App() {
               { id: 'mytasks', label: 'Việc của tôi', icon: ClipboardList, count: myTasks.length },
               { id: 'intake', label: 'Tiếp nhận Yêu cầu', icon: Inbox, count: pendingIntakeCount },
               { id: 'projects', label: 'Danh sách Dự án', icon: FolderKanban, count: visibleProjects.length },
+              ...(role !== 'dept'
+                ? [{ id: 'ai-settings', label: 'Cấu hình AI & Vai trò', icon: SlidersHorizontal }]
+                : []),
             ].map((item) => {
               const Icon = item.icon;
               const isActive = activeView.type === 'global' && activeView.id === item.id;
@@ -836,7 +1102,7 @@ export default function App() {
         </div>
       </div>
 
-      {/* Sidebar User Footer + Logout */}
+      {/* Sidebar User Footer + Subtle Reset (Non-Dept) + Logout */}
       <div className="border-t border-slate-200/70 bg-white/60 p-3.5">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
@@ -848,15 +1114,28 @@ export default function App() {
               <div className="truncate text-[11px] text-slate-500">{currentUser.roleLabel}</div>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={handleLogout}
-            title="Đăng xuất"
-            className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-medium text-slate-500 transition hover:bg-rose-50 hover:text-rose-600 cursor-pointer shrink-0"
-          >
-            <LogOut className="h-3.5 w-3.5" />
-            <span className="hidden xl:inline">Đăng xuất</span>
-          </button>
+          <div className="flex items-center gap-1 shrink-0">
+            {role !== 'dept' && (
+              <button
+                type="button"
+                disabled={busyAction}
+                onClick={handleResetDemo}
+                title="Khôi phục dữ liệu mẫu"
+                className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-600 cursor-pointer disabled:opacity-50"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={handleLogout}
+              title="Đăng xuất"
+              className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-medium text-slate-500 transition hover:bg-rose-50 hover:text-rose-600 cursor-pointer shrink-0"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              <span className="hidden xl:inline">Đăng xuất</span>
+            </button>
+          </div>
         </div>
       </div>
     </div>
@@ -921,25 +1200,47 @@ export default function App() {
             )}
           </div>
 
-          <div className="flex items-center gap-2.5 shrink-0">
-            <span
-              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium ${
-                isMysql ? 'bg-emerald-50 text-emerald-700' : 'bg-sky-50 text-sky-700'
-              }`}
-            >
-              <Database className="h-3.5 w-3.5" />
-              {isMysql ? 'MySQL Live' : `DB: ${state.dbMode}`}
-            </span>
+          <div className="flex items-center gap-2 shrink-0">
+            {role !== 'dept' && (
+              <span
+                className={`hidden md:inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium ${
+                  isMysql ? 'bg-emerald-50 text-emerald-700' : 'bg-sky-50 text-sky-700'
+                }`}
+              >
+                <Database className="h-3.5 w-3.5" />
+                {dbLabel}
+              </span>
+            )}
 
             <button
               type="button"
-              disabled={busyAction}
-              onClick={handleResetDemo}
-              title="Khôi phục dữ liệu mẫu"
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200/70 bg-white px-3 py-1.5 text-xs font-medium text-slate-600 transition hover:bg-slate-50 hover:text-slate-900 cursor-pointer"
+              onClick={() => {
+                setAiDrawerMode('warroom');
+                setAiDrawerOpen(true);
+              }}
+              title="Mở Phòng làm việc chung của các AI"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200/70 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-sky-50 hover:text-sky-700 cursor-pointer"
             >
-              <RotateCcw className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Reset</span>
+              <Users className="h-3.5 w-3.5 text-sky-600" />
+              <span className="hidden sm:inline">Phòng AI</span>
+              {openWarRoomCount > 0 && (
+                <span className="inline-flex min-w-[18px] h-[18px] items-center justify-center rounded-full bg-rose-50 px-1.5 text-[10px] font-semibold text-rose-600">
+                  {openWarRoomCount}
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setAiDrawerMode('chat');
+                setAiDrawerOpen(true);
+              }}
+              title="Mở Box Chat với từng AI"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-sky-500 hover:bg-sky-600 px-3.5 py-1.5 text-xs font-medium text-white transition cursor-pointer"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              <span>Trợ lý AI</span>
             </button>
           </div>
         </header>
@@ -995,7 +1296,91 @@ export default function App() {
                   </button>
                 </div>
 
-                {/* KPI Grid */}
+                {/* Dashboard Tabs */}
+                <div className="flex items-center gap-1 border-b border-slate-200/70">
+                  <button
+                    type="button"
+                    onClick={() => setDashboardTab(0)}
+                    className={`inline-flex items-center gap-2 border-b-2 px-4 py-2.5 text-xs font-semibold transition cursor-pointer ${
+                      dashboardTab === 0
+                        ? 'border-sky-500 text-sky-700'
+                        : 'border-transparent text-slate-500 hover:text-slate-800'
+                    }`}
+                  >
+                    <LayoutDashboard className="h-3.5 w-3.5" />
+                    Tổng quan Dự án
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDashboardTab(1)}
+                    className={`inline-flex items-center gap-2 border-b-2 px-4 py-2.5 text-xs font-semibold transition cursor-pointer ${
+                      dashboardTab === 1
+                        ? 'border-sky-500 text-sky-700'
+                        : 'border-transparent text-slate-500 hover:text-slate-800'
+                    }`}
+                  >
+                    <Activity className="h-3.5 w-3.5" />
+                    AI Đánh giá Hiệu suất hằng ngày
+                  </button>
+                </div>
+
+                {dashboardTab === 1 ? (
+                  <AiDailyPulse
+                    projects={visibleProjects}
+                    intakeRequests={visibleIntake}
+                    currentUser={currentUser}
+                    onOpenProject={(code) => openProjectModule(code, 'overview', 0)}
+                    onOpenIntake={() => openGlobal('intake')}
+                    onToast={showToast}
+                  />
+                ) : (
+                  <>
+                    {/* Compact "Cần bạn xử lý ngay" Action Card */}
+                    {urgentActions.length > 0 && (
+                      <div className="rounded-2xl border border-slate-200/70 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+                        <div className="mb-3 flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 text-sm font-semibold text-slate-800">
+                            <Zap className="h-4 w-4 text-sky-500" />
+                            <span>Cần bạn xử lý ngay</span>
+                            <span className="rounded-full bg-sky-50 px-2 py-0.5 text-[11px] font-medium text-sky-700">
+                              {urgentActions.length}
+                            </span>
+                          </div>
+                        </div>
+                        <div className="divide-y divide-slate-100">
+                          {urgentActions.slice(0, 5).map((act) => (
+                            <div
+                              key={act.id}
+                              className="flex flex-wrap items-center justify-between gap-2 py-2 first:pt-0 last:pb-0"
+                            >
+                              <div className="flex items-center gap-2 min-w-0 flex-1">
+                                <span
+                                  className={`inline-flex shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium whitespace-nowrap ${act.tagCls}`}
+                                >
+                                  {act.tag}
+                                </span>
+                                <span className="shrink-0 font-mono text-xs font-semibold text-sky-600 whitespace-nowrap">
+                                  {act.code}
+                                </span>
+                                <span className="truncate text-xs font-medium text-slate-700">
+                                  {act.title}
+                                </span>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={act.onClick}
+                                className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-sky-50 hover:bg-sky-100 px-2.5 py-1 text-xs font-medium text-sky-700 transition whitespace-nowrap cursor-pointer"
+                              >
+                                {act.cta}
+                                <ArrowRight className="h-3 w-3" />
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* KPI Grid */}
                 <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
                   <div className="rounded-2xl border border-slate-200/70 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
                     <div className="text-xs font-medium text-slate-500">Dự án</div>
@@ -1033,12 +1418,12 @@ export default function App() {
                     <table className="w-full text-left text-sm">
                       <thead className="border-b border-slate-100 bg-[#FAFBFD] text-xs font-medium text-slate-500">
                         <tr>
-                          <th className="w-20 px-4 py-3 whitespace-nowrap">Mã</th>
-                          <th className="min-w-[260px] px-4 py-3">Tên dự án</th>
-                          <th className="w-44 px-4 py-3 whitespace-nowrap">Phòng ban</th>
-                          <th className="w-32 px-4 py-3 whitespace-nowrap">Tiến độ</th>
-                          <th className="w-40 px-4 py-3 whitespace-nowrap">Trạng thái SLA</th>
-                          <th className="w-44 px-4 py-3 text-right whitespace-nowrap">Thao tác</th>
+                          <th className="px-3 py-3 whitespace-nowrap">Mã</th>
+                          <th className="px-3 py-3">Tên dự án</th>
+                          <th className="px-3 py-3 whitespace-nowrap">Phòng ban</th>
+                          <th className="px-3 py-3 whitespace-nowrap">Tiến độ</th>
+                          <th className="px-3 py-3 whitespace-nowrap">Trạng thái SLA</th>
+                          <th className="px-3 py-3 text-right whitespace-nowrap">Thao tác</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
@@ -1046,42 +1431,42 @@ export default function App() {
                           const prog = calcProjectProgress(p);
                           return (
                             <tr key={p.code} className="transition hover:bg-[#F7FAFE]">
-                              <td className="w-20 px-4 py-3.5 font-semibold text-sky-600 whitespace-nowrap">
+                              <td className="px-3 py-3 font-semibold text-sky-600 whitespace-nowrap">
                                 {p.code}
                               </td>
-                              <td className="min-w-[260px] px-4 py-3.5">
-                                <div className="font-medium text-slate-800">{p.name}</div>
-                                <div className="mt-0.5 text-xs text-slate-400">
-                                  Hạn V1: {p.deadline} • {p.techLead} & {p.deptLead}
+                              <td className="px-3 py-3">
+                                <div className="font-medium text-slate-800 leading-snug">{p.name}</div>
+                                <div className="mt-0.5 text-[11px] text-slate-400">
+                                  Hạn V1: {p.deadline} • {normalizeName(p.techLead)} & {normalizeName(p.deptLead)}
                                 </div>
                               </td>
-                              <td className="w-44 px-4 py-3.5 text-slate-600 whitespace-nowrap">
+                              <td className="px-3 py-3 text-xs text-slate-600 whitespace-nowrap">
                                 <div className="font-medium text-slate-700">{p.dept}</div>
                                 {p.coDepts?.length > 0 && (
-                                  <div className="text-xs text-slate-400">+{p.coDepts.join(', ')}</div>
+                                  <div className="text-[11px] text-slate-400">+{p.coDepts.join(', ')}</div>
                                 )}
                               </td>
-                              <td className="w-32 px-4 py-3.5 whitespace-nowrap">
-                                <div className="flex items-center gap-2">
-                                  <div className="h-1.5 w-16 overflow-hidden rounded-full bg-slate-100">
+                              <td className="px-3 py-3 whitespace-nowrap">
+                                <div className="flex items-center gap-1.5">
+                                  <div className="h-1.5 w-12 overflow-hidden rounded-full bg-slate-100">
                                     <div
                                       className="h-full rounded-full bg-sky-500"
                                       style={{ width: `${prog}%` }}
                                     />
                                   </div>
-                                  <span className="text-xs font-medium text-slate-700">{prog}%</span>
+                                  <span className="text-xs font-medium text-slate-700 tabular-nums">{prog}%</span>
                                 </div>
                               </td>
-                              <td className="w-40 px-4 py-3.5 whitespace-nowrap">
+                              <td className="px-3 py-3">
                                 <span
-                                  className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium ${getBadgeClass(
+                                  className={`inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-medium leading-tight ${getBadgeClass(
                                     p.onHold ? 'b-gray' : p.waitingClass
                                   )}`}
                                 >
                                   {p.onHold ? 'Tạm dừng' : p.waiting}
                                 </span>
                               </td>
-                              <td className="w-44 px-4 py-3.5 text-right whitespace-nowrap">
+                              <td className="px-3 py-3 text-right whitespace-nowrap">
                                 <div className="inline-flex items-center gap-1.5">
                                   <button
                                     type="button"
@@ -1094,7 +1479,7 @@ export default function App() {
                                   <button
                                     type="button"
                                     onClick={() => openProjectModule(p.code, 'overview')}
-                                    className="inline-flex items-center gap-1 rounded-xl bg-sky-50 px-3 py-1.5 text-xs font-medium text-sky-700 transition hover:bg-sky-100 cursor-pointer"
+                                    className="inline-flex items-center gap-1 rounded-xl bg-sky-50 px-2.5 py-1.5 text-xs font-medium text-sky-700 transition hover:bg-sky-100 cursor-pointer"
                                   >
                                     Mở <ArrowRight className="h-3.5 w-3.5" />
                                   </button>
@@ -1107,82 +1492,146 @@ export default function App() {
                     </table>
                   </div>
                 </div>
+                  </>
+                )}
               </div>
             ) : activeView.type === 'global' && activeView.id === 'mytasks' ? (
               /* ==================== GLOBAL: MY TASKS ==================== */
               <div className="space-y-4">
-                <div className="flex items-center justify-between gap-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="flex items-center gap-2">
                     <h1 className="text-lg font-semibold tracking-tight text-slate-800">
                       Việc của tôi
                     </h1>
                     <span className="rounded-full bg-sky-50 px-2.5 py-0.5 text-xs font-medium text-sky-700">
-                      {myTasks.length} đầu việc
+                      {filteredMyTasks.length} đầu việc
                     </span>
                     <InfoTip text="Tổng hợp đầu việc liên quan đến tài khoản của bạn trên mọi dự án. Có thể cập nhật trạng thái trực tiếp." />
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    {role !== 'dept' && (
+                      <div className="inline-flex rounded-xl bg-slate-100 p-0.5 text-xs">
+                        <button
+                          type="button"
+                          onClick={() => setMyTasksScope('mine')}
+                          className={`rounded-lg px-3 py-1.5 font-medium transition cursor-pointer ${
+                            myTasksScope === 'mine'
+                              ? 'bg-white text-sky-700 shadow-2xs'
+                              : 'text-slate-500 hover:text-slate-800'
+                          }`}
+                        >
+                          Chỉ việc của tôi ({myExactTasks.length})
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setMyTasksScope('team')}
+                          className={`rounded-lg px-3 py-1.5 font-medium transition cursor-pointer ${
+                            myTasksScope === 'team'
+                              ? 'bg-white text-sky-700 shadow-2xs'
+                              : 'text-slate-500 hover:text-slate-800'
+                          }`}
+                        >
+                          Toàn nhóm ({teamTasks.length})
+                        </button>
+                      </div>
+                    )}
+
+                    <select
+                      value={myTasksProject}
+                      onChange={(e) => setMyTasksProject(e.target.value)}
+                      className="rounded-xl border border-slate-200/70 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 focus:border-sky-300 focus:outline-none"
+                    >
+                      <option value="ALL">Tất cả dự án ({visibleProjects.length})</option>
+                      {visibleProjects.map((p) => (
+                        <option key={p.code} value={p.code}>
+                          {p.code} — {p.name}
+                        </option>
+                      ))}
+                    </select>
                   </div>
                 </div>
 
                 <div className="overflow-hidden rounded-2xl border border-slate-200/70 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
-                  {myTasks.length === 0 ? (
+                  {filteredMyTasks.length === 0 ? (
                     <div className="p-12 text-center">
                       <CheckCircle2 className="mx-auto h-8 w-8 text-emerald-400" />
-                      <p className="mt-2 text-sm text-slate-500">Không còn đầu việc tồn đọng.</p>
+                      <p className="mt-2 text-sm text-slate-500">Không còn đầu việc tồn đọng trong bộ lọc hiện tại.</p>
                     </div>
                   ) : (
                     <div className="overflow-x-auto">
                       <table className="w-full text-left text-sm">
                         <thead className="border-b border-slate-100 bg-[#FAFBFD] text-xs font-medium text-slate-500">
                           <tr>
-                            <th className="w-24 px-4 py-3 whitespace-nowrap">Mã DA</th>
-                            <th className="min-w-[280px] px-4 py-3">Đầu việc</th>
-                            <th className="w-36 px-4 py-3 whitespace-nowrap">Phụ trách</th>
-                            <th className="w-44 px-4 py-3 whitespace-nowrap">Trạng thái</th>
-                            <th className="w-28 px-4 py-3 text-right whitespace-nowrap">Thao tác</th>
+                            <th className="px-3.5 py-3 whitespace-nowrap">Mã DA</th>
+                            <th className="px-3.5 py-3">Đầu việc</th>
+                            <th className="px-3.5 py-3 whitespace-nowrap">Phụ trách</th>
+                            <th className="px-3.5 py-3 whitespace-nowrap">Hạn (Thời gian)</th>
+                            <th className="px-3.5 py-3 whitespace-nowrap">Trạng thái</th>
+                            <th className="px-3.5 py-3 text-right whitespace-nowrap">Thao tác</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-100">
-                          {myTasks.map(({ project, item, idx }) => (
-                            <tr key={`${project.code}-${item.id}`} className="transition hover:bg-[#F7FAFE]">
-                              <td className="w-24 px-4 py-3.5 whitespace-nowrap">
-                                <div className="font-semibold text-sky-600">{project.code}</div>
-                                <div className="text-xs text-slate-400">{project.dept}</div>
-                              </td>
-                              <td className="min-w-[280px] px-4 py-3.5">
-                                <div className="font-medium text-slate-800">
-                                  <span className="text-slate-400">{item.id}</span> {item.title}
-                                </div>
-                                <span className="mt-1 inline-flex rounded-full bg-sky-50 px-2 py-0.5 text-[11px] font-medium text-sky-700">
-                                  {item.feature}
-                                </span>
-                              </td>
-                              <td className="w-36 px-4 py-3.5 text-xs text-slate-600 whitespace-nowrap">
-                                {item.assignee}
-                              </td>
-                              <td className="w-44 px-4 py-3.5 whitespace-nowrap">
-                                <select
-                                  value={item.status}
-                                  onChange={(e) => handleUpdateTaskStatusGlobal(project, idx, e.target.value)}
-                                  className="rounded-xl border border-slate-200/70 bg-[#FAFBFD] px-2.5 py-1.5 text-xs font-medium text-slate-700 focus:border-sky-300 focus:bg-white focus:outline-none"
-                                >
-                                  {Object.entries(TASK_STATUS_LABEL).map(([k, v]) => (
-                                    <option key={k} value={k}>
-                                      {v}
-                                    </option>
-                                  ))}
-                                </select>
-                              </td>
-                              <td className="w-28 px-4 py-3.5 text-right whitespace-nowrap">
-                                <button
-                                  type="button"
-                                  onClick={() => openProjectModule(project.code, 'schedule')}
-                                  className="inline-flex items-center gap-1 rounded-xl bg-sky-50 px-2.5 py-1.5 text-xs font-medium text-sky-700 hover:bg-sky-100 cursor-pointer"
-                                >
-                                  Gantt <ArrowRight className="h-3.5 w-3.5" />
-                                </button>
-                              </td>
-                            </tr>
-                          ))}
+                          {filteredMyTasks.map(({ project, item, idx }) => {
+                            const isUatJump =
+                              role === 'dept' || /uat|nghiệm thu/i.test(String(item.title || ''));
+                            return (
+                              <tr key={`${project.code}-${item.id}`} className="transition hover:bg-[#F7FAFE]">
+                                <td className="px-3.5 py-3.5 whitespace-nowrap">
+                                  <div className="font-semibold text-sky-600">{project.code}</div>
+                                  <div className="text-[11px] text-slate-400">{project.dept}</div>
+                                </td>
+                                <td className="px-3.5 py-3.5">
+                                  <div className="font-medium text-slate-800 leading-snug">
+                                    <span className="text-slate-400">{item.id}</span> {item.title}
+                                  </div>
+                                  <span className="mt-1 inline-flex rounded-full bg-sky-50 px-2 py-0.5 text-[11px] font-medium text-sky-700">
+                                    {item.feature}
+                                  </span>
+                                </td>
+                                <td className="px-3.5 py-3.5 text-xs text-slate-600 whitespace-nowrap">
+                                  {normalizeName(item.assignee)}
+                                </td>
+                                <td className="px-3.5 py-3.5 text-xs text-slate-600 whitespace-nowrap">
+                                  <div className="inline-flex items-center gap-1 font-medium text-slate-700 tabular-nums">
+                                    <Calendar className="h-3.5 w-3.5 text-slate-400" />
+                                    {item.end || project.deadline || '—'}
+                                  </div>
+                                  {item.start && (
+                                    <div className="text-[11px] text-slate-400 tabular-nums">
+                                      Từ {item.start}
+                                    </div>
+                                  )}
+                                </td>
+                                <td className="px-3.5 py-3.5 whitespace-nowrap">
+                                  <select
+                                    value={item.status}
+                                    onChange={(e) => handleUpdateTaskStatusGlobal(project, idx, e.target.value)}
+                                    className="rounded-xl border border-slate-200/70 bg-[#FAFBFD] px-2.5 py-1.5 text-xs font-medium text-slate-700 focus:border-sky-300 focus:bg-white focus:outline-none"
+                                  >
+                                    {Object.entries(TASK_STATUS_LABEL).map(([k, v]) => (
+                                      <option key={k} value={k}>
+                                        {v}
+                                      </option>
+                                    ))}
+                                  </select>
+                                </td>
+                                <td className="px-3.5 py-3.5 text-right whitespace-nowrap">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      isUatJump
+                                        ? openProjectModule(project.code, 'uat', 0)
+                                        : openProjectModule(project.code, 'schedule', 0)
+                                    }
+                                    className="inline-flex items-center gap-1 rounded-xl bg-sky-50 px-2.5 py-1.5 text-xs font-medium text-sky-700 hover:bg-sky-100 cursor-pointer"
+                                  >
+                                    {isUatJump ? 'Mở Nghiệm thu' : 'Gantt'} <ArrowRight className="h-3.5 w-3.5" />
+                                  </button>
+                                </td>
+                              </tr>
+                            );
+                          })}
                         </tbody>
                       </table>
                     </div>
@@ -1219,27 +1668,42 @@ export default function App() {
                       <thead className="border-b border-slate-100 bg-[#FAFBFD] text-xs font-medium text-slate-500">
                         <tr>
                           <th className="w-20 px-4 py-3 whitespace-nowrap">Mã</th>
-                          <th className="min-w-[260px] px-4 py-3">Yêu cầu & Vấn đề</th>
-                          <th className="w-40 px-4 py-3 whitespace-nowrap">Phòng ban</th>
+                          <th className="min-w-[240px] px-4 py-3">Yêu cầu & Vấn đề</th>
+                          <th className="w-36 px-4 py-3 whitespace-nowrap">Phòng ban</th>
+                          <th className="w-28 px-4 py-3 whitespace-nowrap">Mức ưu tiên</th>
+                          <th className="w-28 px-4 py-3 whitespace-nowrap">Ngày gửi</th>
                           <th className="w-40 px-4 py-3 whitespace-nowrap">Trạng thái</th>
-                          <th className="w-64 px-4 py-3 text-right whitespace-nowrap">Thao tác</th>
+                          <th className="w-72 px-4 py-3 text-right whitespace-nowrap">Thao tác</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
                         {visibleIntake.map((r) => {
                           const pending = isIntakePending(r);
+                          const priorityLabel = r.priority || 'Trung bình';
                           return (
                             <tr key={r.id} className="transition hover:bg-[#F7FAFE]">
                               <td className="w-20 px-4 py-3.5 font-semibold text-sky-600 whitespace-nowrap">
                                 {r.id}
                               </td>
-                              <td className="min-w-[260px] px-4 py-3.5">
+                              <td className="min-w-[240px] px-4 py-3.5">
                                 <div className="font-medium text-slate-800">{r.title}</div>
                                 <div className="mt-0.5 text-xs text-slate-400">
                                   {r.problem} • {r.owner}
                                 </div>
                               </td>
-                              <td className="w-40 px-4 py-3.5 whitespace-nowrap text-slate-600">{r.dept}</td>
+                              <td className="w-36 px-4 py-3.5 whitespace-nowrap text-slate-600">{r.dept}</td>
+                              <td className="w-28 px-4 py-3.5 whitespace-nowrap">
+                                <span
+                                  className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium ${getPriorityBadgeClass(
+                                    priorityLabel
+                                  )}`}
+                                >
+                                  {priorityLabel}
+                                </span>
+                              </td>
+                              <td className="w-28 px-4 py-3.5 whitespace-nowrap text-xs text-slate-500 tabular-nums">
+                                {r.createdAt || '15/12/2026'}
+                              </td>
                               <td className="w-40 px-4 py-3.5 whitespace-nowrap">
                                 <span
                                   className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium ${getBadgeClass(
@@ -1249,7 +1713,7 @@ export default function App() {
                                   {r.status}
                                 </span>
                               </td>
-                              <td className="w-64 px-4 py-3.5 text-right whitespace-nowrap">
+                              <td className="w-72 px-4 py-3.5 text-right whitespace-nowrap">
                                 {pending ? (
                                   role === 'dept' ? (
                                     <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-3 py-1 text-xs text-slate-500">
@@ -1286,6 +1750,16 @@ export default function App() {
                                         className="rounded-xl border border-slate-200/70 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50 transition cursor-pointer"
                                       >
                                         Backlog
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={busyAction}
+                                        onClick={() =>
+                                          handleDecideIntake(r.id, 'Từ chối / Giải pháp khác', 'b-red', null)
+                                        }
+                                        className="rounded-xl bg-rose-50 px-2.5 py-1.5 text-xs font-medium text-rose-700 hover:bg-rose-100 transition cursor-pointer"
+                                      >
+                                        Từ chối
                                       </button>
                                     </div>
                                   )
@@ -1345,11 +1819,11 @@ export default function App() {
                       >
                         <div>
                           <div className="flex items-center justify-between gap-2">
-                            <span className="rounded-full bg-sky-50 px-2.5 py-0.5 text-xs font-semibold text-sky-700">
+                            <span className="rounded-full bg-sky-50 px-2.5 py-0.5 text-xs font-semibold text-sky-700 whitespace-nowrap shrink-0">
                               {p.code}
                             </span>
                             <span
-                              className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${getBadgeClass(
+                              className={`rounded-full px-2.5 py-0.5 text-xs font-medium truncate ${getBadgeClass(
                                 p.onHold ? 'b-gray' : p.statusClass
                               )}`}
                             >
@@ -1401,6 +1875,20 @@ export default function App() {
                   })}
                 </div>
               </div>
+            ) : activeView.type === 'global' && activeView.id === 'ai-settings' && role !== 'dept' ? (
+              /* ==================== GLOBAL: AI SETTINGS & ROLES ==================== */
+              <AiSettingsPage
+                aiConfig={state.aiConfig}
+                aiRoles={state.aiRoles || []}
+                aiProviders={state.aiProviders || []}
+                aiProviderPresets={state.aiProviderPresets}
+                aiLimits={state.aiLimits}
+                aiUsage={state.aiUsage || []}
+                aiEngine={state.aiEngine}
+                currentUser={currentUser}
+                onStateUpdate={applyServerState}
+                onToast={showToast}
+              />
             ) : activeProject && projectChildProps ? (
               /* ==================== PROJECT WORKSPACE ==================== */
               <div data-project-workspace="true">
@@ -1408,7 +1896,12 @@ export default function App() {
                 {activeView.moduleId === 'schedule' && <AgileBoard {...projectChildProps} />}
                 {activeView.moduleId === 'uat' && <UatSignoff {...projectChildProps} />}
                 {['overview', 'design', 'releases', 'reports'].includes(activeView.moduleId) && (
-                  <ProjectCoreTabs {...projectChildProps} moduleId={activeView.moduleId} />
+                  <ProjectCoreTabs
+                    {...projectChildProps}
+                    moduleId={activeView.moduleId}
+                    initialSubTab={activeView.subTab}
+                    navKey={activeView.navKey}
+                  />
                 )}
               </div>
             ) : null}
@@ -1432,6 +1925,23 @@ export default function App() {
         currentUser={currentUser}
         onClose={() => setCommentTarget(null)}
         onSubmit={handleAddContextualComment}
+      />
+
+      {/* Slide-over AI Chat & Shared AI War Room */}
+      <AiOfficeHub
+        isOpen={aiDrawerOpen}
+        mode={aiDrawerMode}
+        onModeChange={setAiDrawerMode}
+        onClose={() => setAiDrawerOpen(false)}
+        activeProject={activeProject}
+        projects={visibleProjects}
+        currentUser={currentUser}
+        threads={state.warRoomThreads || []}
+        aiEngine={state.aiEngine || 'local'}
+        aiRoles={state.aiRoles || []}
+        webhookConfig={state.webhookConfig || { url: '', enabled: false }}
+        onStateUpdate={applyServerState}
+        onToast={showToast}
       />
 
       {/* Create Intake Floating Modal */}
@@ -1479,6 +1989,18 @@ export default function App() {
                   <option>Phòng Kế toán</option>
                   <option>Phòng Marketing</option>
                   <option>Phòng Nhân sự</option>
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-500">Mức độ ưu tiên</label>
+                <select
+                  value={reqPriority}
+                  onChange={(e) => setReqPriority(e.target.value)}
+                  className="w-full rounded-xl border border-slate-200/70 bg-[#FAFBFD] px-3 py-2 text-sm text-slate-700 focus:border-sky-300 focus:bg-white focus:outline-none"
+                >
+                  <option value="Cao">Cao</option>
+                  <option value="Trung bình">Trung bình</option>
+                  <option value="Thấp">Thấp</option>
                 </select>
               </div>
               <div>
@@ -1553,11 +2075,19 @@ export default function App() {
                 </button>
                 <button
                   type="button"
+                  onClick={() => window.print()}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200/70 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 transition cursor-pointer"
+                >
+                  <Printer className="h-3.5 w-3.5 text-sky-600" />
+                  In / Xuất PDF
+                </button>
+                <button
+                  type="button"
                   onClick={handleDownloadReport}
                   className="inline-flex items-center gap-1.5 rounded-xl bg-sky-500 hover:bg-sky-600 px-4 py-2 text-xs font-medium text-white transition cursor-pointer"
                 >
                   <Download className="h-3.5 w-3.5" />
-                  Tải file .md
+                  Tải Markdown (.md)
                 </button>
               </div>
             </div>

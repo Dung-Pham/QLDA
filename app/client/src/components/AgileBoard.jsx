@@ -15,6 +15,10 @@ import {
   Pencil,
   Trash2,
   Wand2,
+  Search,
+  ChevronDown,
+  ChevronRight,
+  Layers,
 } from 'lucide-react';
 import { InfoTip, CommentPin } from './ContextualComment';
 
@@ -112,6 +116,10 @@ function isTechSide(side) {
   return s === 'tech' || s === 'công nghệ';
 }
 
+function normalizeAssigneeName(name) {
+  return String(name || '').replace(/\s*\([^)]*\)\s*$/, '').trim();
+}
+
 function formatSideLabel(side, deptName) {
   return isTechSide(side) ? 'Công nghệ' : side === 'dept' ? deptName || 'Phòng ban' : side || 'Phòng ban';
 }
@@ -155,6 +163,44 @@ function toGanttDayRange(item, bounds) {
   return { start: s, end: e, label: `N${s}–N${e}` };
 }
 
+const SPRINT_PRESETS = ['Sprint 0', 'Sprint 1', 'Sprint 2', 'Sprint 3', 'Hotfix'];
+const UNASSIGNED_SPRINT = 'Chưa xếp Sprint';
+
+function getSprintSortRank(name) {
+  if (name === UNASSIGNED_SPRINT) return [3, 0, name];
+  const m = String(name).match(/^sprint\s*(\d+)/i);
+  if (m) return [0, parseInt(m[1], 10), name];
+  if (/hotfix/i.test(name)) return [2, 0, name];
+  return [1, 0, name];
+}
+
+function groupTasksBySprint(taskList) {
+  const map = new Map();
+  taskList.forEach((it) => {
+    const key = (it.sprint && String(it.sprint).trim()) || UNASSIGNED_SPRINT;
+    if (!map.has(key)) map.set(key, []);
+    map.get(key).push(it);
+  });
+
+  return Array.from(map.entries())
+    .sort(([a], [b]) => {
+      const ra = getSprintSortRank(a);
+      const rb = getSprintSortRank(b);
+      if (ra[0] !== rb[0]) return ra[0] - rb[0];
+      if (ra[1] !== rb[1]) return ra[1] - rb[1];
+      return ra[2].localeCompare(rb[2], 'vi');
+    })
+    .map(([sprint, tasks]) => {
+      const doneCount = tasks.filter((t) => t.status === 'done').length;
+      return {
+        sprint,
+        tasks,
+        doneCount,
+        totalCount: tasks.length,
+      };
+    });
+}
+
 function getGanttBarClasses(status) {
   if (status === 'done') return 'bg-emerald-100 text-emerald-800';
   if (status === 'doing' || status === 'review') return 'bg-sky-100 text-sky-800';
@@ -172,12 +218,19 @@ export default function AgileBoard({
 }) {
   const [activeTab, setActiveTab] = useState(0);
   const [sideFilter, setSideFilter] = useState('all');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [groupBySprint, setGroupBySprint] = useState(true);
+  const [collapsedSprints, setCollapsedSprints] = useState({});
+  const [draggingTaskId, setDraggingTaskId] = useState(null);
+  const [dragOverColId, setDragOverColId] = useState(null);
 
   // Floating Modal: Add / Edit Task
   const [taskModal, setTaskModal] = useState({ open: false, mode: 'add', taskId: null });
   const [taskForm, setTaskForm] = useState({
     title: '',
     feature: '',
+    sprint: 'Sprint 2',
+    isCustomSprint: false,
     assignee: '',
     start: 15,
     end: 21,
@@ -199,9 +252,15 @@ export default function AgileBoard({
 
   const assigneeOptions = useMemo(() => {
     const map = new Map();
-    members.forEach((m) => map.set(m.name, isTechSide(m.side) ? 'Công nghệ' : 'Phòng ban'));
-    if (project?.techLead && !map.has(project.techLead)) map.set(project.techLead, 'Công nghệ');
-    if (project?.deptLead && !map.has(project.deptLead)) map.set(project.deptLead, 'Phòng ban');
+    const addOption = (rawName, side) => {
+      const clean = normalizeAssigneeName(rawName);
+      if (clean && !map.has(clean)) {
+        map.set(clean, side);
+      }
+    };
+    members.forEach((m) => addOption(m.name, isTechSide(m.side) ? 'Công nghệ' : 'Phòng ban'));
+    if (project?.techLead) addOption(project.techLead, 'Công nghệ');
+    if (project?.deptLead) addOption(project.deptLead, 'Phòng ban');
     return Array.from(map.entries()).map(([name, side]) => ({ name, side }));
   }, [members, project?.techLead, project?.deptLead]);
 
@@ -209,18 +268,57 @@ export default function AgileBoard({
   const doneCount = items.filter((i) => i.status === 'done').length;
   const ganttBounds = useMemo(() => getGanttBounds(items), [items]);
 
+  const sprintOptions = useMemo(() => {
+    const set = new Set(SPRINT_PRESETS);
+    items.forEach((it) => {
+      const s = it.sprint && String(it.sprint).trim();
+      if (s) set.add(s);
+    });
+    return Array.from(set);
+  }, [items]);
+
+  const searchFilteredItems = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return items;
+    return items.filter((it) => {
+      const hay = [it.id, it.title, it.assignee, it.feature, it.sprint]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase();
+      return hay.includes(q);
+    });
+  }, [items, searchQuery]);
+
   const filteredItems = useMemo(() => {
-    if (sideFilter === 'dept') return items.filter((i) => !isTechSide(i.side));
-    if (sideFilter === 'tech') return items.filter((i) => isTechSide(i.side));
-    return items;
-  }, [items, sideFilter]);
+    if (sideFilter === 'dept') return searchFilteredItems.filter((i) => !isTechSide(i.side));
+    if (sideFilter === 'tech') return searchFilteredItems.filter((i) => isTechSide(i.side));
+    return searchFilteredItems;
+  }, [searchFilteredItems, sideFilter]);
+
+  const groupedFilteredItems = useMemo(
+    () => groupTasksBySprint(filteredItems),
+    [filteredItems]
+  );
+
+  const groupedGanttItems = useMemo(
+    () => groupTasksBySprint(searchFilteredItems),
+    [searchFilteredItems]
+  );
+
+  const toggleSprintCollapse = (sprintName) => {
+    setCollapsedSprints((prev) => ({
+      ...prev,
+      [sprintName]: !prev[sprintName],
+    }));
+  };
 
   if (!project) return null;
 
   const countComments = (loc) => (project.comments || []).filter((c) => c.location === loc).length;
 
   const resolveSideForAssignee = (name) => {
-    const found = assigneeOptions.find((a) => a.name === name);
+    const clean = normalizeAssigneeName(name);
+    const found = assigneeOptions.find((a) => a.name === clean);
     return found ? found.side : 'Công nghệ';
   };
 
@@ -228,7 +326,9 @@ export default function AgileBoard({
     setTaskForm({
       title: '',
       feature: scope[0]?.id || 'F-01',
-      assignee: assigneeOptions[0]?.name || project.techLead || 'Tech Lead',
+      sprint: 'Sprint 2',
+      isCustomSprint: false,
+      assignee: assigneeOptions[0]?.name || normalizeAssigneeName(project.techLead) || 'Tech Lead',
       start: 15,
       end: 21,
       dep: '',
@@ -242,7 +342,9 @@ export default function AgileBoard({
     setTaskForm({
       title: it.title || '',
       feature: it.feature || scope[0]?.id || 'F-01',
-      assignee: it.assignee || assigneeOptions[0]?.name || '',
+      sprint: (it.sprint && String(it.sprint).trim()) || (range.start <= 14 ? 'Sprint 1' : 'Sprint 2'),
+      isCustomSprint: false,
+      assignee: normalizeAssigneeName(it.assignee) || assigneeOptions[0]?.name || '',
       start: range.start,
       end: range.end,
       dep: it.dep || '',
@@ -265,7 +367,14 @@ export default function AgileBoard({
     const startDay = Math.max(1, Math.min(28, Number(taskForm.start) || 1));
     const endDay = Math.max(startDay, Math.min(28, Number(taskForm.end) || startDay));
     const chosenFeature = taskForm.feature || scope[0]?.id || 'F-01';
-    const chosenAssignee = taskForm.assignee || assigneeOptions[0]?.name || project.techLead || 'Tech Lead';
+    const chosenSprint =
+      (taskForm.sprint && String(taskForm.sprint).trim()) ||
+      (startDay <= 14 ? 'Sprint 1' : 'Sprint 2');
+    const chosenAssignee =
+      normalizeAssigneeName(taskForm.assignee) ||
+      assigneeOptions[0]?.name ||
+      normalizeAssigneeName(project.techLead) ||
+      'Tech Lead';
     const chosenSide = resolveSideForAssignee(chosenAssignee);
 
     if (taskModal.mode === 'add') {
@@ -273,7 +382,7 @@ export default function AgileBoard({
       const nextTask = {
         id,
         feature: chosenFeature,
-        sprint: startDay <= 14 ? 'Sprint 1' : 'Sprint 2',
+        sprint: chosenSprint,
         title,
         assignee: chosenAssignee,
         side: chosenSide,
@@ -287,7 +396,7 @@ export default function AgileBoard({
       onPatchProject({
         items: [...items, nextTask],
         logs: [
-          `${formatNow()} — Thêm công việc ${id}: "${title}" (${chosenAssignee}, N${startDay}–N${endDay}).`,
+          `${formatNow()} — Thêm công việc ${id}: "${title}" (${chosenSprint}, ${chosenAssignee}, N${startDay}–N${endDay}).`,
           ...(project.logs || []),
         ],
       });
@@ -303,6 +412,7 @@ export default function AgileBoard({
             ...it,
             title,
             feature: chosenFeature,
+            sprint: chosenSprint,
             assignee: chosenAssignee,
             side: chosenSide,
             start: startDay,
@@ -350,6 +460,28 @@ export default function AgileBoard({
       logs: [`${formatNow()} — Chuyển ${task.id} sang "${nextCol.title}".`, ...(project.logs || [])],
     });
     onToast?.(`Đã chuyển ${task.id} → ${nextCol.title}`);
+  };
+
+  const handleDropKanban = (e, targetCol) => {
+    e.preventDefault();
+    const taskId = e.dataTransfer?.getData('text/plain') || draggingTaskId;
+    setDraggingTaskId(null);
+    setDragOverColId(null);
+    if (!canEdit || !taskId) return;
+
+    const task = items.find((it) => it.id === taskId);
+    if (!task) return;
+    if (targetCol.statuses.includes(task.status)) return;
+
+    const nextStatus = targetCol.targetStatus;
+    const nextItems = items.map((it) =>
+      it.id === task.id ? { ...it, status: nextStatus, late: nextStatus === 'done' ? false : it.late } : it
+    );
+    onPatchProject({
+      items: nextItems,
+      logs: [`${formatNow()} — Kéo thả ${task.id} sang "${targetCol.title}".`, ...(project.logs || [])],
+    });
+    onToast?.(`Đã chuyển ${task.id} → ${targetCol.title}`);
   };
 
   const handleAddMember = (e) => {
@@ -467,9 +599,30 @@ export default function AgileBoard({
           })}
         </div>
 
-        {/* Inline Filter Pills when on Tasks tab */}
+        {/* Inline Search + Filter Pills + Sprint Grouping when on Tasks tab */}
         {activeTab === 0 && (
           <div className="flex flex-wrap items-center gap-1.5">
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Tìm mã, tên việc, người làm..."
+                className="w-52 sm:w-56 pl-8 pr-7 py-1.5 rounded-full bg-white border border-slate-200/70 text-xs text-slate-700 placeholder:text-slate-400 focus:outline-none focus:border-sky-400 transition-colors"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  title="Xóa tìm kiếm"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              )}
+            </div>
+
             {[
               { id: 'all', label: `Tất cả (${items.length})` },
               { id: 'dept', label: `Phòng ban (${deptCount})` },
@@ -488,6 +641,43 @@ export default function AgileBoard({
                 {pill.label}
               </button>
             ))}
+
+            <button
+              type="button"
+              onClick={() => setGroupBySprint((v) => !v)}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium transition-colors cursor-pointer ${
+                groupBySprint
+                  ? 'bg-sky-50 text-sky-700 border border-transparent'
+                  : 'bg-white text-slate-600 border border-slate-200/70 hover:bg-slate-50'
+              }`}
+            >
+              <Layers className="w-3.5 h-3.5" />
+              <span>Gom theo Sprint</span>
+            </button>
+          </div>
+        )}
+
+        {/* Compact Search when on Gantt tab */}
+        {activeTab === 1 && (
+          <div className="relative">
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Tìm mã, tên việc, người làm..."
+              className="w-52 sm:w-60 pl-8 pr-7 py-1.5 rounded-full bg-white border border-slate-200/70 text-xs text-slate-700 placeholder:text-slate-400 focus:outline-none focus:border-sky-400 transition-colors"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                title="Xóa tìm kiếm"
+                className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+              >
+                <X className="w-3 h-3" />
+              </button>
+            )}
           </div>
         )}
 
@@ -527,11 +717,13 @@ export default function AgileBoard({
                       Không có công việc nào khớp bộ lọc hiện tại.
                     </td>
                   </tr>
-                ) : (
-                  filteredItems.map((it) => {
+                ) : (() => {
+                  const renderTaskRow = (it) => {
                     const statusMeta =
                       STATUS_OPTIONS.find((s) => s.value === it.status) || STATUS_OPTIONS[0];
                     const loc = `Đầu việc › ${it.id}`;
+                    const normalizedAssignee = normalizeAssigneeName(it.assignee);
+                    const canChangeStatus = role !== 'dept' || !isTechSide(it.side);
 
                     return (
                       <tr
@@ -567,6 +759,11 @@ export default function AgileBoard({
                             >
                               {formatSideLabel(it.side, project.dept)}
                             </span>
+                            {!groupBySprint && it.sprint && (
+                              <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[10px] font-medium">
+                                {it.sprint}
+                              </span>
+                            )}
                             {it.dep && (
                               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 text-[10px] font-medium">
                                 <Link2 className="w-2.5 h-2.5" />
@@ -577,7 +774,7 @@ export default function AgileBoard({
                         </td>
                         <td className="py-3.5 px-3 align-middle whitespace-nowrap">
                           <select
-                            value={it.assignee}
+                            value={normalizedAssignee}
                             disabled={!canEdit}
                             onChange={(e) => {
                               const name = e.target.value;
@@ -589,8 +786,8 @@ export default function AgileBoard({
                             }}
                             className="w-full rounded-xl border border-slate-200/70 bg-[#FAFBFD] px-2.5 py-1.5 text-xs text-slate-700 disabled:opacity-60 focus:outline-none focus:border-sky-400 focus:bg-white"
                           >
-                            {!assigneeOptions.some((a) => a.name === it.assignee) && (
-                              <option value={it.assignee}>{it.assignee}</option>
+                            {normalizedAssignee && !assigneeOptions.some((a) => a.name === normalizedAssignee) && (
+                              <option value={normalizedAssignee}>{normalizedAssignee}</option>
                             )}
                             {assigneeOptions.map((a) => (
                               <option key={a.name} value={a.name}>
@@ -605,24 +802,33 @@ export default function AgileBoard({
                           </span>
                         </td>
                         <td className="py-3.5 px-3 align-middle whitespace-nowrap">
-                          <select
-                            value={it.status}
-                            onChange={(e) => {
-                              const nextSt = e.target.value;
-                              handleUpdateTask(
-                                it.id,
-                                { status: nextSt, late: nextSt === 'done' ? false : it.late },
-                                `Đã cập nhật trạng thái ${it.id}`
-                              );
-                            }}
-                            className={`w-full rounded-full border px-2.5 py-1 text-xs font-medium focus:outline-none cursor-pointer ${statusMeta.selectCls}`}
-                          >
-                            {STATUS_OPTIONS.map((opt) => (
-                              <option key={opt.value} value={opt.value}>
-                                {opt.label}
-                              </option>
-                            ))}
-                          </select>
+                          {canChangeStatus ? (
+                            <select
+                              value={it.status}
+                              onChange={(e) => {
+                                const nextSt = e.target.value;
+                                handleUpdateTask(
+                                  it.id,
+                                  { status: nextSt, late: nextSt === 'done' ? false : it.late },
+                                  `Đã cập nhật trạng thái ${it.id}`
+                                );
+                              }}
+                              className={`w-full rounded-full border px-2.5 py-1 text-xs font-medium focus:outline-none cursor-pointer ${statusMeta.selectCls}`}
+                            >
+                              {STATUS_OPTIONS.map((opt) => (
+                                <option key={opt.value} value={opt.value}>
+                                  {opt.label}
+                                </option>
+                              ))}
+                            </select>
+                          ) : (
+                            <span
+                              title="Đầu việc nội bộ đội Công nghệ — chỉ xem đối với Phòng ban"
+                              className={`inline-flex items-center justify-center w-full rounded-full border px-2.5 py-1 text-xs font-medium opacity-80 cursor-not-allowed select-none ${statusMeta.selectCls}`}
+                            >
+                              {statusMeta.label}
+                            </span>
+                          )}
                         </td>
                         <td className="py-3.5 px-4 align-middle text-right whitespace-nowrap">
                           <div className="inline-flex items-center justify-end gap-0.5">
@@ -656,8 +862,67 @@ export default function AgileBoard({
                         </td>
                       </tr>
                     );
-                  })
-                )}
+                  };
+
+                  if (!groupBySprint) {
+                    return filteredItems.map(renderTaskRow);
+                  }
+
+                  return groupedFilteredItems.map((group) => {
+                    const isCollapsed = !!collapsedSprints[group.sprint];
+                    const pct = group.totalCount
+                      ? Math.round((group.doneCount / group.totalCount) * 100)
+                      : 0;
+                    const allDone = group.totalCount > 0 && group.doneCount === group.totalCount;
+
+                    return (
+                      <React.Fragment key={group.sprint}>
+                        <tr
+                          onClick={() => toggleSprintCollapse(group.sprint)}
+                          className="bg-[#F7FAFE] hover:bg-sky-50/70 transition-colors cursor-pointer select-none"
+                        >
+                          <td colSpan={7} className="py-2.5 px-4">
+                            <div className="flex items-center justify-between gap-3">
+                              <div className="flex items-center gap-2 min-w-0">
+                                {isCollapsed ? (
+                                  <ChevronRight className="w-3.5 h-3.5 text-sky-600 shrink-0" />
+                                ) : (
+                                  <ChevronDown className="w-3.5 h-3.5 text-sky-600 shrink-0" />
+                                )}
+                                <span className="text-xs font-semibold text-slate-800">
+                                  {group.sprint}
+                                </span>
+                                <span className="text-[11px] text-slate-400">·</span>
+                                <span className="text-[11px] font-medium text-slate-500">
+                                  {group.doneCount}/{group.totalCount} hoàn thành
+                                </span>
+                                {allDone && (
+                                  <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-medium">
+                                    Hoàn tất
+                                  </span>
+                                )}
+                              </div>
+                              <div className="flex items-center gap-2.5 shrink-0">
+                                <div className="hidden sm:block w-20 h-1.5 rounded-full bg-slate-200/70 overflow-hidden">
+                                  <div
+                                    className={`h-full rounded-full transition-all duration-300 ${
+                                      allDone ? 'bg-emerald-400' : 'bg-sky-400'
+                                    }`}
+                                    style={{ width: `${pct}%` }}
+                                  />
+                                </div>
+                                <span className="px-2 py-0.5 rounded-full bg-white text-slate-600 text-[10px] font-medium border border-slate-200/70">
+                                  {group.totalCount} việc
+                                </span>
+                              </div>
+                            </div>
+                          </td>
+                        </tr>
+                        {!isCollapsed && group.tasks.map(renderTaskRow)}
+                      </React.Fragment>
+                    );
+                  });
+                })()}
               </tbody>
             </table>
           </div>
@@ -717,71 +982,138 @@ export default function AgileBoard({
               </div>
 
               <div className="divide-y divide-slate-100">
-                {items.length === 0 ? (
+                {searchFilteredItems.length === 0 ? (
                   <div className="py-10 text-center text-xs text-slate-400">
-                    Chưa có công việc nào để hiển thị biểu đồ Gantt.
+                    {searchQuery.trim()
+                      ? 'Không có công việc nào khớp tìm kiếm hiện tại.'
+                      : 'Chưa có công việc nào để hiển thị biểu đồ Gantt.'}
                   </div>
                 ) : (
-                  items.map((it) => {
-                    const { start, end, label } = toGanttDayRange(it, ganttBounds);
-                    const leftPct = ((start - 1) / 28) * 100;
-                    const widthPct = Math.max(((end - start + 1) / 28) * 100, 7);
-                    const barCls = getGanttBarClasses(it.status);
+                  groupedGanttItems.map((group) => {
+                    const isCollapsed = !!collapsedSprints[group.sprint];
+                    const allDone = group.totalCount > 0 && group.doneCount === group.totalCount;
+                    const ranges = group.tasks.map((t) => toGanttDayRange(t, ganttBounds));
+                    const minStart = Math.min(...ranges.map((r) => r.start));
+                    const maxEnd = Math.max(...ranges.map((r) => r.end));
+                    const spanLeftPct = ((minStart - 1) / 28) * 100;
+                    const spanWidthPct = Math.max(((maxEnd - minStart + 1) / 28) * 100, 7);
 
                     return (
-                      <div
-                        key={it.id}
-                        data-comment-zone={`Biểu đồ Gantt › ${it.id}`}
-                        className="grid grid-cols-12 items-center hover:bg-slate-50/60 transition-colors"
-                      >
-                        <div className="col-span-4 px-4 py-3 border-r border-slate-100">
-                          <div className="flex items-center gap-1.5 text-xs font-medium text-slate-800">
-                            <span className="text-sky-700 font-semibold shrink-0">{it.id}</span>
-                            <span className="truncate" title={it.title}>
-                              {it.title}
-                            </span>
-                          </div>
-                          {it.dep && (
-                            <div className="text-[11px] text-amber-600 mt-0.5 flex items-center gap-1">
-                              <Link2 className="w-3 h-3" />
-                              Sau {it.dep}
+                      <React.Fragment key={group.sprint}>
+                        {/* Collapsible Sprint Subheader Row */}
+                        <div
+                          onClick={() => toggleSprintCollapse(group.sprint)}
+                          className="grid grid-cols-12 items-center bg-[#F7FAFE] hover:bg-sky-50/70 transition-colors cursor-pointer select-none"
+                        >
+                          <div className="col-span-6 px-4 py-2.5 border-r border-slate-100 flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-2 min-w-0">
+                              {isCollapsed ? (
+                                <ChevronRight className="w-3.5 h-3.5 text-sky-600 shrink-0" />
+                              ) : (
+                                <ChevronDown className="w-3.5 h-3.5 text-sky-600 shrink-0" />
+                              )}
+                              <span className="text-xs font-semibold text-slate-800 truncate">
+                                {group.sprint}
+                              </span>
+                              <span className="text-[11px] text-slate-400">·</span>
+                              <span className="text-[11px] font-medium text-slate-500 whitespace-nowrap">
+                                {group.doneCount}/{group.totalCount} hoàn thành
+                              </span>
+                              {allDone && (
+                                <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-medium shrink-0">
+                                  Hoàn tất
+                                </span>
+                              )}
                             </div>
-                          )}
-                        </div>
-
-                        <div className="col-span-2 px-3 py-3 border-r border-slate-100">
-                          <div className="text-xs text-slate-700 truncate">{it.assignee}</div>
-                          <div className="text-[10px] text-slate-400">{formatSideLabel(it.side, project.dept)}</div>
-                        </div>
-
-                        <div className="col-span-6 relative h-14 flex items-center">
-                          <div className="absolute inset-0 grid grid-cols-4 pointer-events-none">
-                            <div className="border-r border-slate-100/80" />
-                            <div className="border-r border-slate-100/80" />
-                            <div className="border-r border-slate-100/80" />
-                            <div />
                           </div>
 
-                          <div
-                            className="absolute top-0 bottom-0 w-px bg-rose-400/70 z-10 pointer-events-none"
-                            style={{ left: '60%' }}
-                          />
-
-                          <div
-                            title={`${it.id}: ${it.title} (${label}) — ${it.assignee}`}
-                            style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
-                            onClick={() => canEdit && openEditTaskModal(it)}
-                            className={`absolute z-10 h-7 rounded-lg px-2 flex items-center justify-between text-[11px] font-semibold transition-all ${barCls} ${
-                              canEdit ? 'cursor-pointer hover:brightness-95' : ''
-                            }`}
-                          >
-                            <span className="truncate">{it.id}</span>
-                            <span className="text-[10px] opacity-80 ml-1 shrink-0">
-                              N{start}–{end}
-                            </span>
+                          <div className="col-span-6 relative h-9 flex items-center">
+                            <div className="absolute inset-0 grid grid-cols-4 pointer-events-none">
+                              <div className="border-r border-slate-100/80" />
+                              <div className="border-r border-slate-100/80" />
+                              <div className="border-r border-slate-100/80" />
+                              <div />
+                            </div>
+                            <div
+                              className="absolute top-0 bottom-0 w-px bg-rose-400/70 z-10 pointer-events-none"
+                              style={{ left: '60%' }}
+                            />
+                            <div
+                              style={{ left: `${spanLeftPct}%`, width: `${spanWidthPct}%` }}
+                              className={`absolute z-10 h-2.5 rounded-full transition-all ${
+                                allDone ? 'bg-emerald-200/80' : 'bg-sky-200/80'
+                              }`}
+                              title={`${group.sprint}: N${minStart}–N${maxEnd} (${group.doneCount}/${group.totalCount} hoàn thành)`}
+                            />
                           </div>
                         </div>
-                      </div>
+
+                        {!isCollapsed &&
+                          group.tasks.map((it) => {
+                            const { start, end, label } = toGanttDayRange(it, ganttBounds);
+                            const leftPct = ((start - 1) / 28) * 100;
+                            const widthPct = Math.max(((end - start + 1) / 28) * 100, 7);
+                            const barCls = getGanttBarClasses(it.status);
+
+                            return (
+                              <div
+                                key={it.id}
+                                data-comment-zone={`Biểu đồ Gantt › ${it.id}`}
+                                className="grid grid-cols-12 items-center hover:bg-slate-50/60 transition-colors"
+                              >
+                                <div className="col-span-4 px-4 py-3 border-r border-slate-100">
+                                  <div className="flex items-center gap-1.5 text-xs font-medium text-slate-800">
+                                    <span className="text-sky-700 font-semibold shrink-0">{it.id}</span>
+                                    <span className="truncate" title={it.title}>
+                                      {it.title}
+                                    </span>
+                                  </div>
+                                  {it.dep && (
+                                    <div className="text-[11px] text-amber-600 mt-0.5 flex items-center gap-1">
+                                      <Link2 className="w-3 h-3" />
+                                      Sau {it.dep}
+                                    </div>
+                                  )}
+                                </div>
+
+                                <div className="col-span-2 px-3 py-3 border-r border-slate-100">
+                                  <div className="text-xs text-slate-700 truncate">{it.assignee}</div>
+                                  <div className="text-[10px] text-slate-400">
+                                    {formatSideLabel(it.side, project.dept)}
+                                  </div>
+                                </div>
+
+                                <div className="col-span-6 relative h-14 flex items-center">
+                                  <div className="absolute inset-0 grid grid-cols-4 pointer-events-none">
+                                    <div className="border-r border-slate-100/80" />
+                                    <div className="border-r border-slate-100/80" />
+                                    <div className="border-r border-slate-100/80" />
+                                    <div />
+                                  </div>
+
+                                  <div
+                                    className="absolute top-0 bottom-0 w-px bg-rose-400/70 z-10 pointer-events-none"
+                                    style={{ left: '60%' }}
+                                  />
+
+                                  <div
+                                    title={`${it.id}: ${it.title} (${label}) — ${it.assignee}`}
+                                    style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
+                                    onClick={() => canEdit && openEditTaskModal(it)}
+                                    className={`absolute z-10 h-7 rounded-lg px-2 flex items-center justify-between text-[11px] font-semibold transition-all ${barCls} ${
+                                      canEdit ? 'cursor-pointer hover:brightness-95' : ''
+                                    }`}
+                                  >
+                                    <span className="truncate">{it.id}</span>
+                                    <span className="text-[10px] opacity-80 ml-1 shrink-0">
+                                      N{start}–{end}
+                                    </span>
+                                  </div>
+                                </div>
+                              </div>
+                            );
+                          })}
+                      </React.Fragment>
                     );
                   })
                 )}
@@ -799,11 +1131,26 @@ export default function AgileBoard({
         >
           {KANBAN_COLUMNS.map((col, colIdx) => {
             const colItems = items.filter((it) => col.statuses.includes(it.status));
+            const isDragOver = dragOverColId === col.id;
             return (
               <div
                 key={col.id}
                 data-comment-zone={`Bảng Kanban › ${col.title}`}
-                className="rounded-2xl border border-slate-200/70 bg-[#FAFBFD] shadow-[0_1px_2px_rgba(15,23,42,0.03)] flex flex-col min-h-[340px]"
+                onDragOver={(e) => {
+                  if (!canEdit) return;
+                  e.preventDefault();
+                  if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+                  if (dragOverColId !== col.id) setDragOverColId(col.id);
+                }}
+                onDragLeave={(e) => {
+                  if (!e.currentTarget.contains(e.relatedTarget)) {
+                    setDragOverColId((prev) => (prev === col.id ? null : prev));
+                  }
+                }}
+                onDrop={(e) => handleDropKanban(e, col)}
+                className={`rounded-2xl border border-slate-200/70 shadow-[0_1px_2px_rgba(15,23,42,0.03)] flex flex-col min-h-[340px] transition-colors ${
+                  isDragOver ? 'bg-sky-50/70' : 'bg-[#FAFBFD]'
+                }`}
               >
                 <div className="flex items-center justify-between px-3.5 py-2.5 rounded-t-2xl bg-white border-b border-slate-100 text-xs font-semibold text-slate-700">
                   <div className="flex items-center gap-2">
@@ -818,16 +1165,30 @@ export default function AgileBoard({
                 <div className="p-2.5 space-y-2.5 flex-1">
                   {colItems.length === 0 ? (
                     <div className="rounded-xl border border-dashed border-slate-200 p-5 text-center text-[11px] text-slate-400">
-                      Trống
+                      {isDragOver ? 'Thả công việc vào đây' : 'Trống'}
                     </div>
                   ) : (
                     colItems.map((task) => {
                       const loc = `Kanban › ${task.id}`;
+                      const isDragging = draggingTaskId === task.id;
                       return (
                         <div
                           key={task.id}
+                          draggable={canEdit}
+                          onDragStart={(e) => {
+                            if (!canEdit) return;
+                            setDraggingTaskId(task.id);
+                            e.dataTransfer?.setData('text/plain', task.id);
+                            if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move';
+                          }}
+                          onDragEnd={() => {
+                            setDraggingTaskId(null);
+                            setDragOverColId(null);
+                          }}
                           data-comment-zone={`Kanban › ${task.id}`}
-                          className="rounded-xl border border-slate-200/70 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.03)] p-3 hover:border-slate-300 transition-colors space-y-2"
+                          className={`rounded-xl border border-slate-200/70 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.03)] p-3 hover:border-slate-300 transition-all space-y-2 ${
+                            canEdit ? 'cursor-grab active:cursor-grabbing' : ''
+                          } ${isDragging ? 'opacity-50' : ''}`}
                         >
                           <div className="flex items-center justify-between gap-1">
                             <div className="flex items-center gap-1.5">
@@ -1047,6 +1408,61 @@ export default function AgileBoard({
 
                 <div>
                   <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                    Sprint
+                  </label>
+                  {taskForm.isCustomSprint ? (
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="text"
+                        value={taskForm.sprint}
+                        onChange={(e) => setTaskForm((f) => ({ ...f, sprint: e.target.value }))}
+                        placeholder="VD: Sprint 4, Phase 2..."
+                        className="w-full rounded-xl border border-slate-200 bg-[#FAFBFD] px-3 py-2.5 text-xs text-slate-800 focus:outline-none focus:border-sky-400 focus:bg-white"
+                      />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setTaskForm((f) => ({
+                            ...f,
+                            isCustomSprint: false,
+                            sprint: sprintOptions[0] || 'Sprint 1',
+                          }))
+                        }
+                        title="Quay lại danh sách Sprint"
+                        className="inline-flex items-center justify-center w-9 h-9 shrink-0 rounded-xl border border-slate-200 bg-white text-slate-400 hover:text-slate-600 hover:bg-slate-50 transition-colors cursor-pointer"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  ) : (
+                    <select
+                      value={taskForm.sprint}
+                      onChange={(e) => {
+                        if (e.target.value === '__custom__') {
+                          setTaskForm((f) => ({ ...f, isCustomSprint: true, sprint: '' }));
+                        } else {
+                          setTaskForm((f) => ({ ...f, sprint: e.target.value }));
+                        }
+                      }}
+                      className="w-full rounded-xl border border-slate-200 bg-[#FAFBFD] px-3 py-2.5 text-xs text-slate-700 focus:outline-none focus:border-sky-400 focus:bg-white"
+                    >
+                      {taskForm.sprint && !sprintOptions.includes(taskForm.sprint) && (
+                        <option value={taskForm.sprint}>{taskForm.sprint}</option>
+                      )}
+                      {sprintOptions.map((sp) => (
+                        <option key={sp} value={sp}>
+                          {sp}
+                        </option>
+                      ))}
+                      <option value="__custom__">+ Nhập tên Sprint khác...</option>
+                    </select>
+                  )}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1.5">
                     Người phụ trách
                   </label>
                   <select
@@ -1062,6 +1478,26 @@ export default function AgileBoard({
                         {a.name} ({a.side})
                       </option>
                     ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                    Phụ thuộc công việc
+                  </label>
+                  <select
+                    value={taskForm.dep}
+                    onChange={(e) => setTaskForm((f) => ({ ...f, dep: e.target.value }))}
+                    className="w-full rounded-xl border border-slate-200 bg-[#FAFBFD] px-3 py-2.5 text-xs text-slate-700 focus:outline-none focus:border-sky-400 focus:bg-white"
+                  >
+                    <option value="">Không phụ thuộc</option>
+                    {items
+                      .filter((it) => it.id !== taskModal.taskId)
+                      .map((it) => (
+                        <option key={it.id} value={it.id}>
+                          {it.id} — {it.title.slice(0, 32)}
+                        </option>
+                      ))}
                   </select>
                 </div>
               </div>
@@ -1095,46 +1531,24 @@ export default function AgileBoard({
                 </div>
               </div>
 
-              <div className={`grid grid-cols-1 ${taskModal.mode === 'edit' ? 'sm:grid-cols-2' : ''} gap-4`}>
+              {taskModal.mode === 'edit' && (
                 <div>
                   <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                    Phụ thuộc công việc
+                    Trạng thái
                   </label>
                   <select
-                    value={taskForm.dep}
-                    onChange={(e) => setTaskForm((f) => ({ ...f, dep: e.target.value }))}
+                    value={taskForm.status}
+                    onChange={(e) => setTaskForm((f) => ({ ...f, status: e.target.value }))}
                     className="w-full rounded-xl border border-slate-200 bg-[#FAFBFD] px-3 py-2.5 text-xs text-slate-700 focus:outline-none focus:border-sky-400 focus:bg-white"
                   >
-                    <option value="">Không phụ thuộc</option>
-                    {items
-                      .filter((it) => it.id !== taskModal.taskId)
-                      .map((it) => (
-                        <option key={it.id} value={it.id}>
-                          {it.id} — {it.title.slice(0, 32)}
-                        </option>
-                      ))}
+                    {STATUS_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
                   </select>
                 </div>
-
-                {taskModal.mode === 'edit' && (
-                  <div>
-                    <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                      Trạng thái
-                    </label>
-                    <select
-                      value={taskForm.status}
-                      onChange={(e) => setTaskForm((f) => ({ ...f, status: e.target.value }))}
-                      className="w-full rounded-xl border border-slate-200 bg-[#FAFBFD] px-3 py-2.5 text-xs text-slate-700 focus:outline-none focus:border-sky-400 focus:bg-white"
-                    >
-                      {STATUS_OPTIONS.map((opt) => (
-                        <option key={opt.value} value={opt.value}>
-                          {opt.label}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                )}
-              </div>
+              )}
             </div>
 
             <div className="flex items-center justify-end gap-2 px-6 py-4 bg-[#FAFBFD] border-t border-slate-100">

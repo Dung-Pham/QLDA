@@ -63,8 +63,144 @@ export function runAiAgent(code, agent) {
   });
 }
 
+export function runAiPipeline(code) {
+  return request(`/projects/${encodeURIComponent(code)}/ai/pipeline`, {
+    method: 'POST',
+  });
+}
+
 export function resetDemo() {
   return request('/reset', {
     method: 'POST',
+  });
+}
+
+export function chatWithAi({ agentId, message, projectCode, fileText, fileName, autoApply }) {
+  return request('/ai/chat', {
+    method: 'POST',
+    body: JSON.stringify({ agentId, message, projectCode, fileText, fileName, autoApply }),
+  });
+}
+
+export function applyAiActions(code, payload) {
+  return request(`/projects/${encodeURIComponent(code)}/ai/apply-actions`, {
+    method: 'POST',
+    body: JSON.stringify(payload || {}),
+  });
+}
+
+export function createWarRoomThread(payload) {
+  return request('/warroom', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function replyWarRoomThread(id, payload) {
+  return request(`/warroom/${encodeURIComponent(id)}/reply`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function resolveWarRoomThread(id, payload) {
+  return request(`/warroom/${encodeURIComponent(id)}/resolve`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function updateWebhookConfig(payload) {
+  return request('/settings/webhook', {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function testWebhook(url) {
+  return request('/settings/webhook/test', {
+    method: 'POST',
+    body: JSON.stringify({ url }),
+  });
+}
+
+export function updateAiConfig(payload) {
+  return request('/settings/ai-config', {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function testAiConfig(payload) {
+  return request('/settings/ai-config/test', {
+    method: 'POST',
+    body: JSON.stringify(payload || {}),
+  });
+}
+
+export function createAiRole(payload) {
+  return request('/settings/ai-roles', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function updateAiRole(id, payload) {
+  return request(`/settings/ai-roles/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function deleteAiRole(id) {
+  return request(`/settings/ai-roles/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+}
+
+export function analyzeAiRoleFile(id, payload) {
+  return request(`/settings/ai-roles/${encodeURIComponent(id)}/analyze-file`, {
+    method: 'POST',
+    body: JSON.stringify(payload || {}),
+  });
+}
+
+export function createAiProvider(payload) {
+  return request('/settings/ai-providers', {
+    method: 'POST',
+    body: JSON.stringify(payload || {}),
+  });
+}
+
+export function updateAiProvider(id, payload) {
+  return request(`/settings/ai-providers/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload || {}),
+  });
+}
+
+export function deleteAiProvider(id) {
+  return request(`/settings/ai-providers/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+}
+
+export function testAiProvider(id, payload) {
+  return request(`/settings/ai-providers/${encodeURIComponent(id)}/test`, {
+    method: 'POST',
+    body: JSON.stringify(payload || {}),
+  });
+}
+
+export function syncAiProviders() {
+  return request('/settings/ai-providers/sync', {
+    method: 'POST',
+  });
+}
+
+export function updateAiLimits(payload) {
+  return request('/settings/ai-limits', {
+    method: 'PATCH',
+    body: JSON.stringify(payload || {}),
   });
 }

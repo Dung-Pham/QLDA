@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   CheckCircle2,
   XCircle,
@@ -17,6 +17,7 @@ import {
   Wand2,
   Pencil,
   Trash2,
+  Image as ImageIcon,
 } from 'lucide-react';
 import { InfoTip, CommentPin } from './ContextualComment';
 
@@ -151,6 +152,9 @@ export default function UatSignoff({
   const [fbDesc, setFbDesc] = useState('');
   const [fbFeature, setFbFeature] = useState('');
   const [fbLabel, setFbLabel] = useState('critical');
+  const [fbImage, setFbImage] = useState('');
+  const [fbImageName, setFbImageName] = useState('');
+  const [lightboxImage, setLightboxImage] = useState(null);
 
   // Floating Modal: Edit UAT Issue (Tech/Manager)
   const [editingIssue, setEditingIssue] = useState(null);
@@ -159,6 +163,12 @@ export default function UatSignoff({
   const [showTechModal, setShowTechModal] = useState(false);
   const [techTitle, setTechTitle] = useState('');
   const [techDesc, setTechDesc] = useState('');
+
+  useEffect(() => {
+    if (role === 'dept' && activeTab === 2) {
+      setActiveTab(0);
+    }
+  }, [role, activeTab]);
 
   if (!project) return null;
 
@@ -308,6 +318,21 @@ export default function UatSignoff({
     onToast?.(`Đã mở Hotfix V1.0.1 (${hfId}) & đẩy lên Gantt/Kanban.`);
   };
 
+  const handleFbImageChange = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      const dataUrl = typeof ev.target?.result === 'string' ? ev.target.result : '';
+      if (dataUrl) {
+        setFbImage(dataUrl);
+        setFbImageName(file.name);
+      }
+    };
+    reader.readAsDataURL(file);
+    e.target.value = '';
+  };
+
   const handleLogFeedback = (e) => {
     e.preventDefault();
     const desc = fbDesc.trim();
@@ -369,6 +394,7 @@ export default function UatSignoff({
       label: labelObj.label,
       lCls: labelObj.lCls,
       action: actionText,
+      ...(fbImage ? { image: fbImage } : {}),
     };
 
     onPatchProject({
@@ -378,6 +404,8 @@ export default function UatSignoff({
       logs: [logNote, ...(project.logs || [])],
     });
     setFbDesc('');
+    setFbImage('');
+    setFbImageName('');
     setShowFeedbackModal(false);
     setActiveTab(1);
     onToast?.(`Đã ghi nhận ${issId} (${labelObj.label}).`);
@@ -545,8 +573,10 @@ export default function UatSignoff({
       <div className="flex flex-wrap items-center gap-1.5">
         {[
           { idx: 0, label: `Nghiệm thu AC (${passedV1Count}/${v1Features.length})`, icon: ClipboardCheck },
-          { idx: 1, label: `Phản hồi UAT (${realUatCount})`, icon: Bug },
-          { idx: 2, label: `Kiểm thử Kỹ thuật (${techPct}%)`, icon: Wrench },
+          { idx: 1, label: `Phản hồi & Lỗi UAT (${realUatCount})`, icon: Bug },
+          ...(role !== 'dept'
+            ? [{ idx: 2, label: `Kiểm thử Kỹ thuật (${techPct}%)`, icon: Wrench }]
+            : []),
         ].map((tab) => {
           const Icon = tab.icon;
           const active = activeTab === tab.idx;
@@ -726,7 +756,7 @@ export default function UatSignoff({
                     </p>
                   ) : (
                     <p className="text-xs text-slate-500 mt-1">
-                      Hoàn tất {passedV1Count}/{v1Features.length} tiêu chí V1 để mở khóa nút Ký Nghiệm thu ({role}).
+                      Đang khóa · Cần đạt đủ {v1Features.length}/{v1Features.length} tiêu chí V1 (hiện tại {passedV1Count}/{v1Features.length}) để mở khóa nút Ký Nghiệm thu.
                     </p>
                   )}
                 </div>
@@ -823,7 +853,30 @@ export default function UatSignoff({
                         className="hover:bg-slate-50/70 transition-colors"
                       >
                         <td className="py-3.5 px-4 font-semibold text-sky-700 whitespace-nowrap">{u.id}</td>
-                        <td className="py-3.5 px-4 font-medium text-slate-800">{u.desc}</td>
+                        <td className="py-3.5 px-4 font-medium text-slate-800">
+                          <div className="flex items-center gap-3">
+                            {u.image && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setLightboxImage({
+                                    src: u.image,
+                                    title: `${u.id} — ${u.desc}`,
+                                  })
+                                }
+                                title="Xem ảnh chụp màn hình"
+                                className="shrink-0 rounded-lg overflow-hidden border border-slate-200/70 hover:opacity-85 transition-opacity cursor-pointer"
+                              >
+                                <img
+                                  src={u.image}
+                                  alt={`Minh chứng ${u.id}`}
+                                  className="w-10 h-10 rounded-lg object-cover block"
+                                />
+                              </button>
+                            )}
+                            <span>{u.desc}</span>
+                          </div>
+                        </td>
                         <td className="py-3.5 px-4 whitespace-nowrap">
                           <span
                             className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-medium ${getLabelBadgeStyle(
@@ -874,8 +927,8 @@ export default function UatSignoff({
         </div>
       )}
 
-      {/* TAB 2: Technical Testing */}
-      {activeTab === 2 && (
+      {/* TAB 2: Technical Testing (Hidden for dept role) */}
+      {activeTab === 2 && role !== 'dept' && (
         <div data-comment-zone="Technical Testing" className={`${CARD_CLS} overflow-hidden`}>
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 px-5 py-3.5 bg-[#FAFBFD] border-b border-slate-100">
             <div className="flex items-center gap-1.5">
@@ -1051,6 +1104,53 @@ export default function UatSignoff({
                   placeholder="Mô tả rõ bước thao tác, kết quả thực tế và mong đợi khi kiểm thử UAT..."
                   className="w-full rounded-xl border border-slate-200 bg-[#FAFBFD] px-3.5 py-2.5 text-sm text-slate-800 focus:outline-none focus:border-sky-400 focus:bg-white transition-colors leading-relaxed"
                 />
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between gap-2 mb-1.5">
+                  <label className="block text-xs font-medium text-slate-700">
+                    Ảnh chụp màn hình minh chứng (tùy chọn)
+                  </label>
+                  <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#FAFBFD] hover:bg-sky-50 text-slate-700 hover:text-sky-700 border border-slate-200/70 text-xs font-medium transition-colors cursor-pointer">
+                    <ImageIcon className="w-3.5 h-3.5 text-sky-500" />
+                    <span>{fbImage ? 'Đổi ảnh' : 'Tải ảnh lên'}</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={handleFbImageChange}
+                      className="hidden"
+                    />
+                  </label>
+                </div>
+
+                {fbImage && (
+                  <div className="rounded-xl bg-[#FAFBFD] border border-slate-200/70 p-2.5 flex items-center gap-3">
+                    <img
+                      src={fbImage}
+                      alt="Xem trước minh chứng UAT"
+                      className="w-16 h-12 rounded-lg object-cover border border-slate-200/70 bg-white shrink-0"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <div className="text-xs font-medium text-slate-700 truncate">
+                        {fbImageName || 'Ảnh chụp màn hình đã đính kèm'}
+                      </div>
+                      <span className="text-[11px] text-slate-400">
+                        Sẽ hiển thị kèm trong bảng phản hồi UAT
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFbImage('');
+                        setFbImageName('');
+                      }}
+                      title="Gỡ ảnh"
+                      className="inline-flex items-center justify-center w-7 h-7 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer shrink-0"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                )}
               </div>
             </div>
 
@@ -1255,6 +1355,41 @@ export default function UatSignoff({
               </button>
             </div>
           </form>
+        </div>
+      )}
+      {/* Lightbox Modal: Inspect UAT Screenshot Evidence */}
+      {lightboxImage && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-[2px] p-4"
+          onClick={() => setLightboxImage(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white border border-slate-200/70 rounded-2xl shadow-xl w-full max-w-4xl overflow-hidden flex flex-col"
+          >
+            <div className="flex items-center justify-between gap-3 px-5 py-3.5 border-b border-slate-100">
+              <div className="flex items-center gap-2 min-w-0">
+                <ImageIcon className="w-4 h-4 text-sky-500 shrink-0" />
+                <span className="text-xs font-semibold text-slate-800 truncate">
+                  {lightboxImage.title}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setLightboxImage(null)}
+                className="inline-flex items-center justify-center w-8 h-8 rounded-xl text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-colors cursor-pointer shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-4 bg-[#FAFBFD] flex items-center justify-center">
+              <img
+                src={lightboxImage.src}
+                alt={lightboxImage.title}
+                className="max-h-[75vh] max-w-full rounded-xl object-contain border border-slate-200/70 bg-white"
+              />
+            </div>
+          </div>
         </div>
       )}
     </div>

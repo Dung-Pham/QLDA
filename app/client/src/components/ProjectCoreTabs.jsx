@@ -4,9 +4,12 @@ import {
   ArrowRight,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronRight,
   Clock,
   Database,
   Download,
+  Eye,
   FileCheck2,
   FileText,
   GitBranch,
@@ -21,6 +24,7 @@ import {
   PlayCircle,
   Plus,
   Quote,
+  Search,
   ShieldCheck,
   Sparkles,
   Trash2,
@@ -117,9 +121,25 @@ function formatNow() {
   return `${pad(d.getDate())}/${pad(d.getMonth() + 1)} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
+function renderSafeLines(raw) {
+  const lines = String(raw || '')
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/(?:p|div|li|tr)>/gi, '\n')
+    .replace(/<[^>]+>/g, '')
+    .split(/\r?\n/)
+    .map((line) => line.trimEnd());
+  return lines.map((line, idx) => (
+    <div key={idx} className={line === '' ? 'h-1.5' : undefined}>
+      {line}
+    </div>
+  ));
+}
+
 export default function ProjectCoreTabs({
   project,
   moduleId,
+  initialSubTab = 0,
+  navKey = 0,
   role,
   currentUser,
   onPatchProject,
@@ -129,7 +149,7 @@ export default function ProjectCoreTabs({
   onOpenReport,
   onToast,
 }) {
-  const [subTab, setSubTab] = useState(0);
+  const [subTab, setSubTab] = useState(typeof initialSubTab === 'number' ? initialSubTab : 0);
   const [aiBusy, setAiBusy] = useState(false);
 
   // Overview -> Edit Project / Why modal
@@ -145,24 +165,35 @@ export default function ProjectCoreTabs({
   const [featName, setFeatName] = useState('');
   const [featAc, setFeatAc] = useState('');
   const [featVer, setFeatVer] = useState('V1');
+  const [featModule, setFeatModule] = useState('');
 
-  // Design -> Docs modal & history modal
+  // Overview -> Feature search, version filter, module grouping
+  const [featSearch, setFeatSearch] = useState('');
+  const [featVerFilter, setFeatVerFilter] = useState('ALL');
+  const [groupByModule, setGroupByModule] = useState(true);
+  const [collapsedModules, setCollapsedModules] = useState({});
+
+  // Design -> Docs modal, preview modal & history modal
   const [docModalOpen, setDocModalOpen] = useState(false);
   const [docTitle, setDocTitle] = useState('');
   const [docType, setDocType] = useState('Scope Document');
   const [docVer, setDocVer] = useState('v1.0');
+  const [previewDoc, setPreviewDoc] = useState(null);
   const [historyDoc, setHistoryDoc] = useState(null);
 
-  // Design -> Wireframe edit modal
-  const [wfModalOpen, setWfModalOpen] = useState(false);
+  // Design -> Wireframe multi-screen & modal (null | 'add' | 'edit')
+  const [activeWfIdx, setActiveWfIdx] = useState(0);
+  const [wfModalMode, setWfModalMode] = useState(null);
   const [wfTitle, setWfTitle] = useState('');
   const [wfLeftTitle, setWfLeftTitle] = useState('');
   const [wfLeftBody, setWfLeftBody] = useState('');
   const [wfRightTitle, setWfRightTitle] = useState('');
   const [wfRightBody, setWfRightBody] = useState('');
 
-  // Design -> Swimlane edit modal
-  const [swimModalOpen, setSwimModalOpen] = useState(false);
+  // Design -> Swimlane multi-flow & modal (null | 'add' | 'edit')
+  const [activeSwimIdx, setActiveSwimIdx] = useState(0);
+  const [swimModalMode, setSwimModalMode] = useState(null);
+  const [swimName, setSwimName] = useState('');
   const [swimUserText, setSwimUserText] = useState('');
   const [swimSysText, setSwimSysText] = useState('');
   const [swimTechText, setSwimTechText] = useState('');
@@ -196,19 +227,25 @@ export default function ProjectCoreTabs({
   const [commentTag, setCommentTag] = useState('Góp ý');
 
   useEffect(() => {
-    setSubTab(0);
+    setSubTab(typeof initialSubTab === 'number' ? initialSubTab : 0);
+    setPreviewDoc(null);
     setHistoryDoc(null);
     setEditingOverview(false);
     setFeatureModal(null);
+    setFeatSearch('');
+    setFeatVerFilter('ALL');
+    setCollapsedModules({});
     setDocModalOpen(false);
-    setWfModalOpen(false);
-    setSwimModalOpen(false);
+    setActiveWfIdx(0);
+    setWfModalMode(null);
+    setActiveSwimIdx(0);
+    setSwimModalMode(null);
     setArchModalOpen(false);
     setErdModal(null);
     setReleaseModal(null);
     setCrModal(null);
     setCommentModalOpen(false);
-  }, [moduleId, project?.code]);
+  }, [moduleId, project?.code, initialSubTab, navKey]);
 
   if (!project) return null;
 
@@ -224,7 +261,6 @@ export default function ProjectCoreTabs({
   const logs = project.logs || [];
   const report = project.report || { waitTech: '0 ngày', waitDept: '0 ngày', overdue: 0 };
   const why = project.why || { problem: '', solution: '', goal: '' };
-  const swimlane = project.swimlane || { user: [], sys: [], tech: [] };
   const erd = project.erd || [];
   const archCore = Array.isArray(project.archCore)
     ? project.archCore
@@ -248,12 +284,13 @@ export default function ProjectCoreTabs({
   const renderTabs = (tabs) => (
     <div className="mb-5 flex flex-wrap items-center gap-1.5 border-b border-slate-200/70 pb-1">
       {tabs.map((tab, idx) => {
-        const active = subTab === idx;
+        const tabValue = tab.id !== undefined ? tab.id : idx;
+        const active = subTab === tabValue;
         return (
           <button
             key={tab.label}
             type="button"
-            onClick={() => setSubTab(idx)}
+            onClick={() => setSubTab(tabValue)}
             className={`flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-medium transition cursor-pointer ${
               active
                 ? 'bg-[#E0EEFF] text-[#2563EB]'
@@ -326,6 +363,7 @@ export default function ProjectCoreTabs({
       setFeatName('');
       setFeatAc('');
       setFeatVer('V1');
+      setFeatModule('');
       setFeatureModal({ mode: 'add', id: null });
     };
 
@@ -333,6 +371,7 @@ export default function ProjectCoreTabs({
       setFeatName(f.name || '');
       setFeatAc(f.ac || '');
       setFeatVer(f.ver || 'V1');
+      setFeatModule(f.module || '');
       setFeatureModal({ mode: 'edit', id: f.id });
     };
 
@@ -342,6 +381,7 @@ export default function ProjectCoreTabs({
         onToast?.('Vui lòng nhập tên chức năng', 'warn');
         return;
       }
+      const normalizedModule = featModule.trim() || 'Phân hệ Chung';
       if (featureModal?.mode === 'add') {
         const maxNum = scope.reduce((max, f) => {
           const m = String(f.id || '').match(/(\d+)/);
@@ -350,6 +390,7 @@ export default function ProjectCoreTabs({
         const newId = `F-${String(maxNum + 1).padStart(2, '0')}`;
         const newFeat = {
           id: newId,
+          module: normalizedModule,
           name: featName.trim(),
           ac: featAc.trim() || 'Đáp ứng đúng quy trình nghiệp vụ đã thống nhất.',
           ver: featVer,
@@ -357,7 +398,7 @@ export default function ProjectCoreTabs({
         };
         onPatchProject(
           { scope: [...scope, newFeat] },
-          `${actorName} thêm chức năng ${newId}: "${newFeat.name}" (${featVer}).`
+          `${actorName} thêm chức năng ${newId}: "${newFeat.name}" [${normalizedModule}] (${featVer}).`
         );
         onToast?.(`Đã thêm chức năng ${newId}`);
       } else if (featureModal?.mode === 'edit') {
@@ -365,6 +406,7 @@ export default function ProjectCoreTabs({
           f.id === featureModal.id
             ? {
                 ...f,
+                module: normalizedModule,
                 name: featName.trim(),
                 ac: featAc.trim() || f.ac,
                 ver: featVer,
@@ -373,12 +415,134 @@ export default function ProjectCoreTabs({
         );
         onPatchProject(
           { scope: updated },
-          `${actorName} cập nhật chức năng ${featureModal.id}: "${featName.trim()}" (${featVer}).`
+          `${actorName} cập nhật chức năng ${featureModal.id}: "${featName.trim()}" [${normalizedModule}] (${featVer}).`
         );
         onToast?.(`Đã cập nhật ${featureModal.id}`);
       }
       setFeatureModal(null);
     };
+
+    const existingModules = Array.from(
+      new Set(scope.map((f) => String(f.module || '').trim() || 'Phân hệ Chung'))
+    );
+
+    const searchQ = featSearch.trim().toLowerCase();
+    const filteredScope = scope.filter((f) => {
+      if (featVerFilter !== 'ALL') {
+        const v = String(f.ver || '').trim().toUpperCase();
+        if (featVerFilter === 'V1') {
+          if (!isV1Feature(v)) return false;
+        } else if (v !== featVerFilter) {
+          return false;
+        }
+      }
+      if (!searchQ) return true;
+      const modName = String(f.module || 'Phân hệ Chung').toLowerCase();
+      return (
+        String(f.id || '').toLowerCase().includes(searchQ) ||
+        String(f.name || '').toLowerCase().includes(searchQ) ||
+        String(f.ac || '').toLowerCase().includes(searchQ) ||
+        modName.includes(searchQ)
+      );
+    });
+
+    const groupedScope = [];
+    const groupMap = new Map();
+    filteredScope.forEach((f) => {
+      const modName = String(f.module || '').trim() || 'Phân hệ Chung';
+      if (!groupMap.has(modName)) {
+        const bucket = { name: modName, features: [] };
+        groupMap.set(modName, bucket);
+        groupedScope.push(bucket);
+      }
+      groupMap.get(modName).features.push(f);
+    });
+
+    const toggleModuleCollapse = (modName) => {
+      setCollapsedModules((prev) => ({ ...prev, [modName]: !prev[modName] }));
+    };
+
+    const renderFeatureRows = (list, showModuleTag = false) =>
+      list.map((f) => {
+        const linked = items.filter((it) => it.feature === f.id);
+        const doneCnt = linked.filter((it) => it.status === 'done').length;
+        const uatBadge = getUatBadge(f.uat);
+        const loc = `Tổng quan › Chức năng ${f.id}`;
+        const modName = String(f.module || '').trim() || 'Phân hệ Chung';
+
+        return (
+          <tr key={f.id} className="transition hover:bg-[#F7FAFE]">
+            <td className="w-16 px-3 py-3.5 font-semibold text-sky-600 whitespace-nowrap">{f.id}</td>
+            <td className="px-3 py-3.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-medium text-slate-800">{f.name}</span>
+                {showModuleTag && (
+                  <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-500">
+                    {modName}
+                  </span>
+                )}
+              </div>
+              <div className="mt-0.5 text-xs text-slate-400">
+                AC: {f.ac || 'Theo tài liệu phạm vi'}
+              </div>
+            </td>
+            <td className="w-20 px-3 py-3.5 whitespace-nowrap">
+              <span
+                className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium ${getBadgeStyle(
+                  isV1Feature(f.ver) ? 'b-blue' : 'b-gray'
+                )}`}
+              >
+                {f.ver}
+              </span>
+            </td>
+            <td className="w-20 px-3 py-3.5 whitespace-nowrap">
+              <button
+                type="button"
+                onClick={() => onGoToTab?.('schedule')}
+                className="inline-flex items-center gap-1 rounded-lg bg-sky-50 px-2.5 py-1 text-xs font-medium text-sky-700 hover:bg-sky-100 transition cursor-pointer"
+              >
+                {doneCnt}/{linked.length}
+                <ArrowRight className="h-3 w-3" />
+              </button>
+            </td>
+            <td className="w-32 px-4 py-3.5 whitespace-nowrap">
+              <span
+                className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium ${getBadgeStyle(
+                  uatBadge.cls
+                )}`}
+              >
+                {uatBadge.text}
+              </span>
+            </td>
+            <td className="w-28 px-4 py-3.5 text-right whitespace-nowrap">
+              <div className="inline-flex items-center gap-1">
+                <CommentPin
+                  location={loc}
+                  moduleId="overview"
+                  count={countAt(loc)}
+                  onOpenComment={onOpenComment}
+                />
+                <button
+                  type="button"
+                  onClick={() => openEditFeature(f)}
+                  title="Chỉnh sửa chức năng"
+                  className="rounded-lg p-1.5 text-slate-400 hover:bg-sky-50 hover:text-sky-700 transition cursor-pointer"
+                >
+                  <Pencil className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleDeleteFeature(f)}
+                  title="Xóa chức năng"
+                  className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 transition cursor-pointer"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </td>
+          </tr>
+        );
+      });
 
     const handleDeleteFeature = (f) => {
       const updated = scope.filter((item) => item.id !== f.id);
@@ -611,7 +775,7 @@ export default function ProjectCoreTabs({
           </div>
         )}
 
-        {/* Tab 1: Danh sách Chức năng (Full CRUD + CommentPin) */}
+        {/* Tab 1: Danh sách Chức năng (Full CRUD + Module Grouping + Search/Filter + CommentPin) */}
         {subTab === 1 && (
           <div
             data-comment-zone="Danh sách Chức năng"
@@ -634,94 +798,157 @@ export default function ProjectCoreTabs({
                 Thêm chức năng
               </button>
             </div>
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm">
-                <thead className="border-b border-slate-100 bg-[#FAFBFD] text-xs font-medium text-slate-500">
-                  <tr>
-                    <th className="w-16 px-3 py-3 whitespace-nowrap">Mã</th>
-                    <th className="px-3 py-3">Chức năng & AC</th>
-                    <th className="w-20 px-3 py-3 whitespace-nowrap">Bản</th>
-                    <th className="w-20 px-3 py-3 whitespace-nowrap">Việc</th>
-                    <th className="w-32 px-4 py-3 whitespace-nowrap">Trạng thái</th>
-                    <th className="w-28 px-4 py-3 text-right whitespace-nowrap">Thao tác</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {scope.map((f) => {
-                    const linked = items.filter((it) => it.feature === f.id);
-                    const doneCnt = linked.filter((it) => it.status === 'done').length;
-                    const uatBadge = getUatBadge(f.uat);
-                    const loc = `Tổng quan › Chức năng ${f.id}`;
 
+            {/* Compact Search, Version Filter & Module Grouping Toolbar */}
+            <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-slate-100 bg-[#FAFBFD] px-5 py-2.5">
+              <div className="relative flex-1 min-w-[210px] max-w-sm">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                <input
+                  type="text"
+                  value={featSearch}
+                  onChange={(e) => setFeatSearch(e.target.value)}
+                  placeholder="Tìm mã, tên chức năng, tiêu chí AC..."
+                  className="w-full rounded-xl border border-slate-200/70 bg-white py-1.5 pl-8 pr-7 text-xs text-slate-700 placeholder:text-slate-400 focus:border-sky-300 focus:outline-none"
+                />
+                {featSearch && (
+                  <button
+                    type="button"
+                    onClick={() => setFeatSearch('')}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-slate-400 hover:text-slate-600 cursor-pointer"
+                    title="Xóa tìm kiếm"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="inline-flex items-center gap-1 rounded-xl border border-slate-200/70 bg-white p-0.5">
+                  {[
+                    { key: 'ALL', label: 'Tất cả' },
+                    { key: 'V1', label: 'V1' },
+                    { key: 'V1.1', label: 'V1.1' },
+                    { key: 'V2', label: 'V2' },
+                  ].map((opt) => {
+                    const active = featVerFilter === opt.key;
                     return (
-                      <tr key={f.id} className="transition hover:bg-[#F7FAFE]">
-                        <td className="w-16 px-3 py-3.5 font-semibold text-sky-600 whitespace-nowrap">{f.id}</td>
-                        <td className="px-3 py-3.5">
-                          <div className="font-medium text-slate-800">{f.name}</div>
-                          <div className="mt-0.5 text-xs text-slate-400">
-                            AC: {f.ac || 'Theo tài liệu phạm vi'}
-                          </div>
-                        </td>
-                        <td className="w-24 px-4 py-3.5 whitespace-nowrap">
-                          <span
-                            className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium ${getBadgeStyle(
-                              isV1Feature(f.ver) ? 'b-blue' : 'b-gray'
-                            )}`}
-                          >
-                            {f.ver}
-                          </span>
-                        </td>
-                        <td className="w-24 px-4 py-3.5 whitespace-nowrap">
-                          <button
-                            type="button"
-                            onClick={() => onGoToTab?.('schedule')}
-                            className="inline-flex items-center gap-1 rounded-lg bg-sky-50 px-2.5 py-1 text-xs font-medium text-sky-700 hover:bg-sky-100 transition cursor-pointer"
-                          >
-                            {doneCnt}/{linked.length}
-                            <ArrowRight className="h-3 w-3" />
-                          </button>
-                        </td>
-                        <td className="w-32 px-4 py-3.5 whitespace-nowrap">
-                          <span
-                            className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium ${getBadgeStyle(
-                              uatBadge.cls
-                            )}`}
-                          >
-                            {uatBadge.text}
-                          </span>
-                        </td>
-                        <td className="w-28 px-4 py-3.5 text-right whitespace-nowrap">
-                          <div className="inline-flex items-center gap-1">
-                            <CommentPin
-                              location={loc}
-                              moduleId="overview"
-                              count={countAt(loc)}
-                              onOpenComment={onOpenComment}
-                            />
-                            <button
-                              type="button"
-                              onClick={() => openEditFeature(f)}
-                              title="Chỉnh sửa chức năng"
-                              className="rounded-lg p-1.5 text-slate-400 hover:bg-sky-50 hover:text-sky-700 transition cursor-pointer"
-                            >
-                              <Pencil className="h-3.5 w-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteFeature(f)}
-                              title="Xóa chức năng"
-                              className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 transition cursor-pointer"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
+                      <button
+                        key={opt.key}
+                        type="button"
+                        onClick={() => setFeatVerFilter(opt.key)}
+                        className={`rounded-lg px-2.5 py-1 text-xs font-medium transition cursor-pointer ${
+                          active
+                            ? 'bg-[#E0EEFF] text-[#2563EB]'
+                            : 'text-slate-500 hover:bg-slate-50 hover:text-slate-700'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
                     );
                   })}
-                </tbody>
-              </table>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setGroupByModule((v) => !v)}
+                  className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium transition cursor-pointer ${
+                    groupByModule
+                      ? 'border-slate-200/70 bg-[#E0EEFF] text-[#2563EB]'
+                      : 'border-slate-200/70 bg-white text-slate-600 hover:bg-slate-50'
+                  }`}
+                >
+                  <Layers className="h-3.5 w-3.5" />
+                  Gom theo Phân hệ
+                </button>
+              </div>
             </div>
+
+            {filteredScope.length === 0 ? (
+              <div className="px-5 py-10 text-center text-xs text-slate-400">
+                Không tìm thấy chức năng nào phù hợp với bộ lọc hiện tại.
+                {(featSearch || featVerFilter !== 'ALL') && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFeatSearch('');
+                      setFeatVerFilter('ALL');
+                    }}
+                    className="ml-2 font-medium text-sky-600 hover:underline cursor-pointer"
+                  >
+                    Đặt lại bộ lọc
+                  </button>
+                )}
+              </div>
+            ) : groupByModule ? (
+              <div className="divide-y divide-slate-100">
+                {groupedScope.map((group) => {
+                  const isCollapsed = !!collapsedModules[group.name];
+                  const passedCount = group.features.filter((f) => getUatBadge(f.uat).cls === 'b-green').length;
+                  return (
+                    <div key={group.name}>
+                      <button
+                        type="button"
+                        onClick={() => toggleModuleCollapse(group.name)}
+                        className="flex w-full items-center justify-between gap-3 bg-[#F6F9FD] px-5 py-2.5 text-left transition hover:bg-[#EEF5FC] cursor-pointer"
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          {isCollapsed ? (
+                            <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" />
+                          ) : (
+                            <ChevronDown className="h-4 w-4 shrink-0 text-sky-600" />
+                          )}
+                          <span className="text-xs font-semibold text-slate-800 truncate">{group.name}</span>
+                          <span className="text-xs text-slate-400 whitespace-nowrap">
+                            · {group.features.length} chức năng · {passedCount} đạt UAT
+                          </span>
+                        </div>
+                        <span className="rounded-full bg-white px-2 py-0.5 text-[11px] font-medium text-slate-500">
+                          {Math.round((passedCount / Math.max(group.features.length, 1)) * 100)}% UAT
+                        </span>
+                      </button>
+
+                      {!isCollapsed && (
+                        <div className="overflow-x-auto">
+                          <table className="w-full text-left text-sm">
+                            <thead className="border-y border-slate-100 bg-[#FAFBFD] text-xs font-medium text-slate-500">
+                              <tr>
+                                <th className="w-16 px-3 py-2.5 whitespace-nowrap">Mã</th>
+                                <th className="px-3 py-2.5">Chức năng & AC</th>
+                                <th className="w-20 px-3 py-2.5 whitespace-nowrap">Bản</th>
+                                <th className="w-20 px-3 py-2.5 whitespace-nowrap">Việc</th>
+                                <th className="w-32 px-4 py-2.5 whitespace-nowrap">Trạng thái</th>
+                                <th className="w-28 px-4 py-2.5 text-right whitespace-nowrap">Thao tác</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-100">
+                              {renderFeatureRows(group.features, false)}
+                            </tbody>
+                          </table>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-sm">
+                  <thead className="border-b border-slate-100 bg-[#FAFBFD] text-xs font-medium text-slate-500">
+                    <tr>
+                      <th className="w-16 px-3 py-3 whitespace-nowrap">Mã</th>
+                      <th className="px-3 py-3">Chức năng & AC</th>
+                      <th className="w-20 px-3 py-3 whitespace-nowrap">Bản</th>
+                      <th className="w-20 px-3 py-3 whitespace-nowrap">Việc</th>
+                      <th className="w-32 px-4 py-3 whitespace-nowrap">Trạng thái</th>
+                      <th className="w-28 px-4 py-3 text-right whitespace-nowrap">Thao tác</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {renderFeatureRows(filteredScope, true)}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
         )}
 
@@ -897,6 +1124,21 @@ export default function ProjectCoreTabs({
               </div>
               <div className="p-5 space-y-3.5">
                 <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-500">Phân hệ / Module</label>
+                  <input
+                    list="qlda-module-suggestions"
+                    value={featModule}
+                    onChange={(e) => setFeatModule(e.target.value)}
+                    placeholder="VD: Quản lý Hợp đồng, Báo cáo... (mặc định: Phân hệ Chung)"
+                    className="w-full rounded-xl border border-slate-200/70 bg-[#FAFBFD] px-3 py-2 text-sm text-slate-700 focus:border-sky-300 focus:bg-white focus:outline-none"
+                  />
+                  <datalist id="qlda-module-suggestions">
+                    {existingModules.map((mod) => (
+                      <option key={mod} value={mod} />
+                    ))}
+                  </datalist>
+                </div>
+                <div>
                   <label className="mb-1 block text-xs font-medium text-slate-500">Tên chức năng</label>
                   <input
                     value={featName}
@@ -955,13 +1197,42 @@ export default function ProjectCoreTabs({
   // MODULE 2: DESIGN (2. Phân tích, Sơ đồ & Kiến trúc)
   // =========================================================================
   if (moduleId === 'design') {
-    const wf = project.wireframe || {
+    const wireframes =
+      Array.isArray(project.wireframes) && project.wireframes.length
+        ? project.wireframes
+        : project.wireframe
+        ? [{ id: 'WF-1', ...project.wireframe }]
+        : [];
+
+    const defaultWf = {
+      id: 'WF-1',
       title: `Phác thảo giao diện ${project.name}`,
       leftTitle: '1. Đầu vào người dùng',
       leftBody: 'Form nhập liệu & tải file nghiệp vụ',
       rightTitle: '2. Kết quả xử lý',
       rightBody: 'Bảng dữ liệu & báo cáo theo phân quyền',
     };
+    const effectiveWireframes = wireframes.length ? wireframes : [defaultWf];
+    const safeWfIdx = Math.min(activeWfIdx, effectiveWireframes.length - 1);
+    const wf = effectiveWireframes[safeWfIdx] || defaultWf;
+
+    const swimlanes =
+      Array.isArray(project.swimlanes) && project.swimlanes.length
+        ? project.swimlanes
+        : project.swimlane
+        ? [{ id: 'FL-1', name: 'Luồng nghiệp vụ chính', ...project.swimlane }]
+        : [];
+
+    const defaultSwim = {
+      id: 'FL-1',
+      name: 'Luồng nghiệp vụ chính',
+      user: [],
+      sys: [],
+      tech: [],
+    };
+    const effectiveSwimlanes = swimlanes.length ? swimlanes : [defaultSwim];
+    const safeSwimIdx = Math.min(activeSwimIdx, effectiveSwimlanes.length - 1);
+    const activeSwim = effectiveSwimlanes[safeSwimIdx] || defaultSwim;
 
     const handleApproveUI = () => {
       onPatchProject(
@@ -1041,13 +1312,22 @@ export default function ProjectCoreTabs({
       onToast?.(`Đã xóa tài liệu "${target.title}"`);
     };
 
+    const openAddWireframe = () => {
+      setWfTitle('');
+      setWfLeftTitle('1. Đầu vào người dùng');
+      setWfLeftBody('');
+      setWfRightTitle('2. Kết quả xử lý');
+      setWfRightBody('');
+      setWfModalMode('add');
+    };
+
     const openEditWireframe = () => {
       setWfTitle(wf.title || '');
       setWfLeftTitle(wf.leftTitle || '');
       setWfLeftBody(wf.leftBody || '');
       setWfRightTitle(wf.rightTitle || '');
       setWfRightBody(wf.rightBody || '');
-      setWfModalOpen(true);
+      setWfModalMode('edit');
     };
 
     const handleSaveWireframe = (e) => {
@@ -1056,27 +1336,66 @@ export default function ProjectCoreTabs({
         onToast?.('Vui lòng nhập tiêu đề giao diện mẫu', 'warn');
         return;
       }
+      const payload = {
+        title: wfTitle.trim(),
+        leftTitle: wfLeftTitle.trim() || '1. Đầu vào người dùng',
+        leftBody: wfLeftBody.trim(),
+        rightTitle: wfRightTitle.trim() || '2. Kết quả xử lý',
+        rightBody: wfRightBody.trim(),
+      };
+
+      if (wfModalMode === 'add') {
+        const maxNum = effectiveWireframes.reduce((max, item) => {
+          const m = String(item.id || '').match(/(\d+)/);
+          return m ? Math.max(max, Number(m[1])) : max;
+        }, effectiveWireframes.length);
+        const newScreen = { id: `WF-${maxNum + 1}`, ...payload };
+        const nextWireframes = [...effectiveWireframes, newScreen];
+        onPatchProject(
+          { wireframes: nextWireframes, wireframe: nextWireframes[0] },
+          `${actorName} thêm màn hình giao diện mẫu "${newScreen.title}" (${newScreen.id}) cho ${project.code}.`
+        );
+        setActiveWfIdx(nextWireframes.length - 1);
+        onToast?.(`Đã thêm ${newScreen.title}`);
+      } else {
+        const nextWireframes = effectiveWireframes.map((item, idx) =>
+          idx === safeWfIdx ? { ...item, ...payload } : item
+        );
+        onPatchProject(
+          { wireframes: nextWireframes, wireframe: nextWireframes[0] },
+          `${actorName} cập nhật Giao diện mẫu "${payload.title}" của ${project.code}.`
+        );
+        onToast?.('Đã lưu Giao diện mẫu');
+      }
+      setWfModalMode(null);
+    };
+
+    const handleDeleteWireframe = () => {
+      if (effectiveWireframes.length <= 1) return;
+      const target = effectiveWireframes[safeWfIdx];
+      const nextWireframes = effectiveWireframes.filter((_, idx) => idx !== safeWfIdx);
       onPatchProject(
-        {
-          wireframe: {
-            title: wfTitle.trim(),
-            leftTitle: wfLeftTitle.trim() || '1. Đầu vào người dùng',
-            leftBody: wfLeftBody.trim(),
-            rightTitle: wfRightTitle.trim() || '2. Kết quả xử lý',
-            rightBody: wfRightBody.trim(),
-          },
-        },
-        `${actorName} cập nhật Giao diện mẫu (Wireframe) của ${project.code}.`
+        { wireframes: nextWireframes, wireframe: nextWireframes[0] },
+        `${actorName} xóa màn hình "${target.title}" khỏi Giao diện mẫu của ${project.code}.`
       );
-      setWfModalOpen(false);
-      onToast?.('Đã lưu Giao diện mẫu');
+      setActiveWfIdx(Math.max(0, safeWfIdx - 1));
+      onToast?.(`Đã xóa màn hình "${target.title}"`);
+    };
+
+    const openAddSwimlane = () => {
+      setSwimName('');
+      setSwimUserText('');
+      setSwimSysText('');
+      setSwimTechText('');
+      setSwimModalMode('add');
     };
 
     const openEditSwimlane = () => {
-      setSwimUserText((swimlane.user || []).join('\n'));
-      setSwimSysText((swimlane.sys || []).join('\n'));
-      setSwimTechText((swimlane.tech || []).join('\n'));
-      setSwimModalOpen(true);
+      setSwimName(activeSwim.name || `Luồng ${safeSwimIdx + 1}`);
+      setSwimUserText((activeSwim.user || []).join('\n'));
+      setSwimSysText((activeSwim.sys || []).join('\n'));
+      setSwimTechText((activeSwim.tech || []).join('\n'));
+      setSwimModalMode('edit');
     };
 
     const handleSaveSwimlane = (e) => {
@@ -1086,18 +1405,54 @@ export default function ProjectCoreTabs({
           .split('\n')
           .map((s) => s.trim())
           .filter(Boolean);
+      const flowName =
+        swimName.trim() ||
+        (swimModalMode === 'add'
+          ? `Luồng nghiệp vụ ${effectiveSwimlanes.length + 1}`
+          : activeSwim.name || `Luồng ${safeSwimIdx + 1}`);
+      const payload = {
+        name: flowName,
+        user: parseLines(swimUserText),
+        sys: parseLines(swimSysText),
+        tech: parseLines(swimTechText),
+      };
+
+      if (swimModalMode === 'add') {
+        const maxNum = effectiveSwimlanes.reduce((max, item) => {
+          const m = String(item.id || '').match(/(\d+)/);
+          return m ? Math.max(max, Number(m[1])) : max;
+        }, effectiveSwimlanes.length);
+        const newFlow = { id: `FL-${maxNum + 1}`, ...payload };
+        const nextSwimlanes = [...effectiveSwimlanes, newFlow];
+        onPatchProject(
+          { swimlanes: nextSwimlanes, swimlane: nextSwimlanes[0] },
+          `${actorName} thêm luồng Swimlane "${newFlow.name}" (${newFlow.id}) cho ${project.code}.`
+        );
+        setActiveSwimIdx(nextSwimlanes.length - 1);
+        onToast?.(`Đã thêm luồng "${newFlow.name}"`);
+      } else {
+        const nextSwimlanes = effectiveSwimlanes.map((item, idx) =>
+          idx === safeSwimIdx ? { ...item, ...payload } : item
+        );
+        onPatchProject(
+          { swimlanes: nextSwimlanes, swimlane: nextSwimlanes[0] },
+          `${actorName} cập nhật Sơ đồ Swimlane "${flowName}" của ${project.code}.`
+        );
+        onToast?.('Đã lưu Sơ đồ Swimlane');
+      }
+      setSwimModalMode(null);
+    };
+
+    const handleDeleteSwimlane = () => {
+      if (effectiveSwimlanes.length <= 1) return;
+      const target = effectiveSwimlanes[safeSwimIdx];
+      const nextSwimlanes = effectiveSwimlanes.filter((_, idx) => idx !== safeSwimIdx);
       onPatchProject(
-        {
-          swimlane: {
-            user: parseLines(swimUserText),
-            sys: parseLines(swimSysText),
-            tech: parseLines(swimTechText),
-          },
-        },
-        `${actorName} cập nhật Sơ đồ Swimlane 3 bên của ${project.code}.`
+        { swimlanes: nextSwimlanes, swimlane: nextSwimlanes[0] },
+        `${actorName} xóa luồng Swimlane "${target.name}" khỏi ${project.code}.`
       );
-      setSwimModalOpen(false);
-      onToast?.('Đã lưu Sơ đồ Swimlane');
+      setActiveSwimIdx(Math.max(0, safeSwimIdx - 1));
+      onToast?.(`Đã xóa luồng "${target.name}"`);
     };
 
     const openEditArch = () => {
@@ -1170,30 +1525,46 @@ export default function ProjectCoreTabs({
       onToast?.(`Đã xóa bảng ${target.head}`);
     };
 
-    const wfLoc = 'Thiết kế › Giao diện mẫu';
-    const swimLoc = 'Thiết kế › Luồng nghiệp vụ';
+    const wfLoc =
+      safeWfIdx === 0
+        ? 'Thiết kế › Giao diện mẫu'
+        : `Thiết kế › Giao diện mẫu (${wf.id || `WF-${safeWfIdx + 1}`})`;
+    const swimLoc =
+      safeSwimIdx === 0
+        ? 'Thiết kế › Luồng nghiệp vụ'
+        : `Thiết kế › Luồng nghiệp vụ (${activeSwim.id || `FL-${safeSwimIdx + 1}`})`;
     const archLoc = 'Thiết kế › Kiến trúc & ERD';
+
+    const activeDesignSubTab = isDept && subTab === 2 ? 0 : subTab;
 
     return (
       <div className="space-y-4">
         <div className="flex items-center justify-between gap-4">
           <div className="flex items-center gap-2 min-w-0">
             <h2 className="text-lg font-semibold tracking-tight text-slate-800 truncate">
-              Phân tích, Sơ đồ & Kiến trúc
+              {isDept ? 'Phân tích, Sơ đồ & Tài liệu' : 'Phân tích, Sơ đồ & Kiến trúc'}
             </h2>
-            <InfoTip text="Giao diện mẫu, sơ đồ phối hợp Swimlane 3 bên, kiến trúc 4 tầng, ERD và tài liệu chốt Scope." />
+            <InfoTip
+              text={
+                isDept
+                  ? 'Giao diện mẫu, sơ đồ phối hợp Swimlane 3 bên và tài liệu chốt Scope.'
+                  : 'Giao diện mẫu, sơ đồ phối hợp Swimlane 3 bên, kiến trúc 4 tầng, ERD và tài liệu chốt Scope.'
+              }
+            />
           </div>
           <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              disabled={aiBusy}
-              onClick={() => handleRunAi('architect')}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-sky-50 hover:bg-sky-100 px-3.5 py-2 text-xs font-medium text-sky-700 transition disabled:opacity-60 cursor-pointer"
-            >
-              <Sparkles className="h-3.5 w-3.5" />
-              {aiBusy ? 'Đang tối ưu...' : 'AI Architect: Tối ưu ERD'}
-            </button>
-            {subTab === 3 && (
+            {!isDept && (
+              <button
+                type="button"
+                disabled={aiBusy}
+                onClick={() => handleRunAi('architect')}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-sky-50 hover:bg-sky-100 px-3.5 py-2 text-xs font-medium text-sky-700 transition disabled:opacity-60 cursor-pointer"
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                {aiBusy ? 'Đang tối ưu...' : 'AI Architect: Tối ưu ERD'}
+              </button>
+            )}
+            {activeDesignSubTab === 3 && (
               <button
                 type="button"
                 onClick={() => setDocModalOpen(true)}
@@ -1206,25 +1577,67 @@ export default function ProjectCoreTabs({
           </div>
         </div>
 
-        {renderTabs([
-          { label: 'Giao diện mẫu' },
-          { label: 'Luồng Swimlane' },
-          { label: 'Kiến trúc & ERD' },
-          { label: 'Tài liệu Scope', count: docs.length },
-        ])}
+        {renderTabs(
+          isDept
+            ? [
+                { id: 0, label: 'Giao diện mẫu', count: effectiveWireframes.length },
+                { id: 1, label: 'Luồng Swimlane', count: effectiveSwimlanes.length },
+                { id: 3, label: 'Tài liệu Scope', count: docs.length },
+              ]
+            : [
+                { id: 0, label: 'Giao diện mẫu', count: effectiveWireframes.length },
+                { id: 1, label: 'Luồng Swimlane', count: effectiveSwimlanes.length },
+                { id: 2, label: 'Kiến trúc & ERD' },
+                { id: 3, label: 'Tài liệu Scope', count: docs.length },
+              ]
+        )}
 
-        {/* Tab 0: Wireframe */}
-        {subTab === 0 && (
+        {/* Tab 0: Wireframe (Multi-Screen) */}
+        {activeDesignSubTab === 0 && (
           <div
             data-comment-zone="Giao diện mẫu (Wireframe)"
             className="rounded-2xl border border-slate-200/70 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]"
           >
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-2 text-sm font-semibold text-slate-800">
-                <Layout className="h-4 w-4 text-sky-600" />
-                <span>{wf.title}</span>
+            {/* Horizontal Screen Selector Strip */}
+            <div className="mb-4 flex items-center justify-between gap-2 border-b border-slate-100 pb-3">
+              <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+                {effectiveWireframes.map((item, idx) => {
+                  const active = idx === safeWfIdx;
+                  return (
+                    <button
+                      key={item.id || idx}
+                      type="button"
+                      onClick={() => setActiveWfIdx(idx)}
+                      title={item.title}
+                      className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-medium transition cursor-pointer ${
+                        active
+                          ? 'bg-[#E0EEFF] text-[#2563EB]'
+                          : 'bg-[#FAFBFD] text-slate-500 hover:bg-slate-100 hover:text-slate-800'
+                      }`}
+                    >
+                      <span>Màn hình {idx + 1}</span>
+                    </button>
+                  );
+                })}
               </div>
-              <div className="flex items-center gap-2">
+              {!isDept && (
+                <button
+                  type="button"
+                  onClick={openAddWireframe}
+                  className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-sky-50 hover:bg-sky-100 px-3 py-1.5 text-xs font-medium text-sky-700 transition cursor-pointer"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  Thêm màn hình
+                </button>
+              )}
+            </div>
+
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2 text-sm font-semibold text-slate-800 min-w-0">
+                <Layout className="h-4 w-4 shrink-0 text-sky-600" />
+                <span className="truncate">{wf.title}</span>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
                 <CommentPin
                   location={wfLoc}
                   moduleId="design"
@@ -1241,6 +1654,16 @@ export default function ProjectCoreTabs({
                     Chỉnh sửa
                   </button>
                 )}
+                {!isDept && effectiveWireframes.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={handleDeleteWireframe}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200/70 bg-white px-3 py-1.5 text-xs font-medium text-rose-600 transition hover:bg-rose-50 cursor-pointer"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    Xóa màn hình
+                  </button>
+                )}
                 {project.uiApproved ? (
                   <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-700">
                     <CheckCircle2 className="h-3.5 w-3.5" />
@@ -1253,7 +1676,7 @@ export default function ProjectCoreTabs({
                     className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-50 px-3 py-1.5 text-xs font-medium text-emerald-700 hover:bg-emerald-100 transition cursor-pointer"
                   >
                     <CheckCircle2 className="h-3.5 w-3.5" />
-                    Duyệt Giao diện
+                    Duyệt Giao diện ✓
                   </button>
                 )}
               </div>
@@ -1263,35 +1686,69 @@ export default function ProjectCoreTabs({
               <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                 <div className="rounded-xl border border-slate-200/70 bg-white p-4">
                   <div className="mb-2 text-xs font-semibold text-sky-700">{wf.leftTitle}</div>
-                  <div
-                    className="text-sm leading-relaxed text-slate-600 [&_strong]:text-slate-800 [&_code]:rounded [&_code]:bg-slate-100 [&_code]:px-1.5 [&_code]:py-0.5 [&_code]:text-xs"
-                    dangerouslySetInnerHTML={{ __html: wf.leftBody }}
-                  />
+                  <div className="text-sm leading-relaxed text-slate-600 space-y-1">
+                    {renderSafeLines(wf.leftBody)}
+                  </div>
                 </div>
                 <div className="rounded-xl border border-slate-200/70 bg-white p-4">
                   <div className="mb-2 text-xs font-semibold text-emerald-700">{wf.rightTitle}</div>
-                  <div
-                    className="text-sm leading-relaxed text-slate-600 [&_strong]:text-slate-800 [&_code]:rounded [&_code]:bg-slate-100 [&_code]:px-1.5 [&_code]:py-0.5 [&_code]:text-xs"
-                    dangerouslySetInnerHTML={{ __html: wf.rightBody }}
-                  />
+                  <div className="text-sm leading-relaxed text-slate-600 space-y-1">
+                    {renderSafeLines(wf.rightBody)}
+                  </div>
                 </div>
               </div>
             </div>
           </div>
         )}
 
-        {/* Tab 1: Swimlane */}
-        {subTab === 1 && (
+        {/* Tab 1: Swimlane (Multi-Flow) */}
+        {activeDesignSubTab === 1 && (
           <div
             data-comment-zone="Sơ đồ Swimlane"
             className="rounded-2xl border border-slate-200/70 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]"
           >
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-2 text-sm font-semibold text-slate-800">
-                <Workflow className="h-4 w-4 text-sky-600" />
-                <span>Sơ đồ Swimlane 3 bên</span>
+            {/* Horizontal Flow Selector Strip */}
+            <div className="mb-4 flex items-center justify-between gap-2 border-b border-slate-100 pb-3">
+              <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+                {effectiveSwimlanes.map((fl, idx) => {
+                  const active = idx === safeSwimIdx;
+                  return (
+                    <button
+                      key={fl.id || idx}
+                      type="button"
+                      onClick={() => setActiveSwimIdx(idx)}
+                      title={fl.name}
+                      className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-medium transition cursor-pointer ${
+                        active
+                          ? 'bg-[#E0EEFF] text-[#2563EB]'
+                          : 'bg-[#FAFBFD] text-slate-500 hover:bg-slate-100 hover:text-slate-800'
+                      }`}
+                    >
+                      <span>Luồng {idx + 1}</span>
+                    </button>
+                  );
+                })}
               </div>
-              <div className="flex items-center gap-2">
+              {!isDept && (
+                <button
+                  type="button"
+                  onClick={openAddSwimlane}
+                  className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-sky-50 hover:bg-sky-100 px-3 py-1.5 text-xs font-medium text-sky-700 transition cursor-pointer"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  Thêm luồng
+                </button>
+              )}
+            </div>
+
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2 text-sm font-semibold text-slate-800 min-w-0">
+                <Workflow className="h-4 w-4 shrink-0 text-sky-600" />
+                <span className="truncate">
+                  Sơ đồ Swimlane 3 bên{activeSwim.name ? ` — ${activeSwim.name}` : ''}
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
                 <CommentPin
                   location={swimLoc}
                   moduleId="design"
@@ -1308,6 +1765,16 @@ export default function ProjectCoreTabs({
                     Chỉnh sửa
                   </button>
                 )}
+                {!isDept && effectiveSwimlanes.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={handleDeleteSwimlane}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200/70 bg-white px-3 py-1.5 text-xs font-medium text-rose-600 transition hover:bg-rose-50 cursor-pointer"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    Xóa luồng
+                  </button>
+                )}
                 {project.swimlaneApproved ? (
                   <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-700">
                     <CheckCircle2 className="h-3.5 w-3.5" />
@@ -1320,7 +1787,7 @@ export default function ProjectCoreTabs({
                     className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-50 px-3 py-1.5 text-xs font-medium text-emerald-700 hover:bg-emerald-100 transition cursor-pointer"
                   >
                     <CheckCircle2 className="h-3.5 w-3.5" />
-                    Xác nhận luồng
+                    Xác nhận luồng ✓
                   </button>
                 )}
               </div>
@@ -1333,16 +1800,20 @@ export default function ProjectCoreTabs({
                   <span className="text-[11px] text-slate-400">Người dùng cuối</span>
                 </div>
                 <div className="flex flex-wrap items-center gap-3 bg-white p-4">
-                  {(swimlane.user || []).map((step, i) => (
-                    <React.Fragment key={i}>
-                      <div className="max-w-[230px] rounded-xl border border-slate-200/70 bg-[#FAFBFD] p-3 text-xs leading-relaxed text-slate-700">
-                        {step}
-                      </div>
-                      {i < (swimlane.user?.length || 0) - 1 && (
-                        <ArrowRight className="h-3.5 w-3.5 shrink-0 text-slate-300" />
-                      )}
-                    </React.Fragment>
-                  ))}
+                  {(activeSwim.user || []).length === 0 ? (
+                    <span className="text-xs text-slate-400">Chưa có bước xử lý.</span>
+                  ) : (
+                    (activeSwim.user || []).map((step, i) => (
+                      <React.Fragment key={i}>
+                        <div className="max-w-[230px] rounded-xl border border-slate-200/70 bg-[#FAFBFD] p-3 text-xs leading-relaxed text-slate-700">
+                          {step}
+                        </div>
+                        {i < (activeSwim.user?.length || 0) - 1 && (
+                          <ArrowRight className="h-3.5 w-3.5 shrink-0 text-slate-300" />
+                        )}
+                      </React.Fragment>
+                    ))
+                  )}
                 </div>
               </div>
 
@@ -1352,16 +1823,20 @@ export default function ProjectCoreTabs({
                   <span className="text-[11px] text-slate-400">Tự động xử lý</span>
                 </div>
                 <div className="flex flex-wrap items-center gap-3 bg-white p-4">
-                  {(swimlane.sys || []).map((step, i) => (
-                    <React.Fragment key={i}>
-                      <div className="max-w-[230px] rounded-xl border border-slate-200/70 bg-[#FAFBFD] p-3 text-xs leading-relaxed text-slate-700">
-                        {step}
-                      </div>
-                      {i < (swimlane.sys?.length || 0) - 1 && (
-                        <ArrowRight className="h-3.5 w-3.5 shrink-0 text-slate-300" />
-                      )}
-                    </React.Fragment>
-                  ))}
+                  {(activeSwim.sys || []).length === 0 ? (
+                    <span className="text-xs text-slate-400">Chưa có bước xử lý.</span>
+                  ) : (
+                    (activeSwim.sys || []).map((step, i) => (
+                      <React.Fragment key={i}>
+                        <div className="max-w-[230px] rounded-xl border border-slate-200/70 bg-[#FAFBFD] p-3 text-xs leading-relaxed text-slate-700">
+                          {step}
+                        </div>
+                        {i < (activeSwim.sys?.length || 0) - 1 && (
+                          <ArrowRight className="h-3.5 w-3.5 shrink-0 text-slate-300" />
+                        )}
+                      </React.Fragment>
+                    ))
+                  )}
                 </div>
               </div>
 
@@ -1371,16 +1846,20 @@ export default function ProjectCoreTabs({
                   <span className="text-[11px] text-slate-400">Vận hành & Bảo mật</span>
                 </div>
                 <div className="flex flex-wrap items-center gap-3 bg-white p-4">
-                  {(swimlane.tech || []).map((step, i) => (
-                    <React.Fragment key={i}>
-                      <div className="max-w-[250px] rounded-xl border border-slate-200/70 bg-[#FAFBFD] p-3 text-xs leading-relaxed text-slate-600">
-                        {step}
-                      </div>
-                      {i < (swimlane.tech?.length || 0) - 1 && (
-                        <ArrowRight className="h-3.5 w-3.5 shrink-0 text-slate-300" />
-                      )}
-                    </React.Fragment>
-                  ))}
+                  {(activeSwim.tech || []).length === 0 ? (
+                    <span className="text-xs text-slate-400">Chưa có bước xử lý.</span>
+                  ) : (
+                    (activeSwim.tech || []).map((step, i) => (
+                      <React.Fragment key={i}>
+                        <div className="max-w-[250px] rounded-xl border border-slate-200/70 bg-[#FAFBFD] p-3 text-xs leading-relaxed text-slate-600">
+                          {step}
+                        </div>
+                        {i < (activeSwim.tech?.length || 0) - 1 && (
+                          <ArrowRight className="h-3.5 w-3.5 shrink-0 text-slate-300" />
+                        )}
+                      </React.Fragment>
+                    ))
+                  )}
                 </div>
               </div>
             </div>
@@ -1388,7 +1867,7 @@ export default function ProjectCoreTabs({
         )}
 
         {/* Tab 2: Architecture & ERD */}
-        {subTab === 2 && (
+        {!isDept && activeDesignSubTab === 2 && (
           <div data-comment-zone="Kiến trúc & ERD" className="space-y-4">
             <div className="rounded-2xl border border-slate-200/70 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
               <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
@@ -1500,8 +1979,8 @@ export default function ProjectCoreTabs({
               <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
                 {erd.map((entity, idx) => (
                   <div key={idx} className="overflow-hidden rounded-xl border border-slate-200/70 bg-white">
-                    <div className="flex items-center justify-between gap-2 border-b border-slate-100 bg-[#FAFBFD] px-3.5 py-2">
-                      <span className="font-mono text-xs font-semibold text-sky-700 truncate">
+                    <div className="flex items-start justify-between gap-2 border-b border-slate-100 bg-[#FAFBFD] px-3.5 py-2.5">
+                      <span className="font-mono text-xs font-semibold text-sky-700 break-words whitespace-normal leading-snug min-w-0">
                         {entity.head}
                       </span>
                       {!isDept && (
@@ -1525,10 +2004,9 @@ export default function ProjectCoreTabs({
                         </div>
                       )}
                     </div>
-                    <div
-                      className="p-3.5 font-mono text-xs leading-relaxed text-slate-600"
-                      dangerouslySetInnerHTML={{ __html: entity.body }}
-                    />
+                    <div className="p-3.5 font-mono text-xs leading-relaxed text-slate-600 space-y-0.5">
+                      {renderSafeLines(entity.body)}
+                    </div>
                   </div>
                 ))}
               </div>
@@ -1537,7 +2015,7 @@ export default function ProjectCoreTabs({
         )}
 
         {/* Tab 3: Documents & Scope Freeze */}
-        {subTab === 3 && (
+        {activeDesignSubTab === 3 && (
           <div
             data-comment-zone="Tài liệu Scope"
             className="overflow-hidden rounded-2xl border border-slate-200/70 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.03)]"
@@ -1593,7 +2071,7 @@ export default function ProjectCoreTabs({
                             {d.status}
                           </span>
                         </td>
-                        <td className="w-44 px-4 py-3.5 text-right whitespace-nowrap">
+                        <td className="w-56 px-4 py-3.5 text-right whitespace-nowrap">
                           <div className="inline-flex items-center gap-1.5">
                             <CommentPin
                               location={docLoc}
@@ -1601,6 +2079,14 @@ export default function ProjectCoreTabs({
                               count={countAt(docLoc)}
                               onOpenComment={onOpenComment}
                             />
+                            <button
+                              type="button"
+                              onClick={() => setPreviewDoc({ doc: d, idx })}
+                              className="inline-flex items-center gap-1 rounded-xl border border-slate-200/70 bg-white px-2.5 py-1 text-xs font-medium text-slate-600 hover:bg-sky-50 hover:text-sky-700 transition cursor-pointer"
+                            >
+                              <Eye className="h-3.5 w-3.5" />
+                              Xem
+                            </button>
                             {d.pending ? (
                               <>
                                 <button
@@ -1725,58 +2211,262 @@ export default function ProjectCoreTabs({
           </div>
         )}
 
-        {/* Document History Modal */}
-        {historyDoc && (
-          <div
-            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/20 p-4 backdrop-blur-[2px]"
-            onClick={() => setHistoryDoc(null)}
-          >
+        {/* Document Preview Floating Modal */}
+        {previewDoc && (() => {
+          const pd = previewDoc.doc;
+          const v1List = scope.filter((f) => isV1Feature(f.ver));
+          const defaultSections = [
+            {
+              heading: '1. Mục tiêu & Bài toán nghiệp vụ',
+              body:
+                why.problem ||
+                `Tài liệu chuẩn hóa phạm vi và yêu cầu cho dự án ${project.code} — ${project.name}.`,
+            },
+            {
+              heading: '2. Giải pháp & Kỳ vọng bàn giao',
+              body: `${why.solution || 'Xây dựng giải pháp số hóa quy trình nghiệp vụ.'} ${
+                why.goal ? `Mục tiêu: ${why.goal}` : ''
+              }`.trim(),
+            },
+            {
+              heading: `3. Phạm vi chức năng chính (${v1List.length} tính năng V1)`,
+              items: v1List.length
+                ? v1List.map((f) => `${f.id}: ${f.name} — AC: ${f.ac}`)
+                : scope.slice(0, 5).map((f) => `${f.id}: ${f.name}`),
+            },
+          ];
+          const sections = Array.isArray(pd.sections) && pd.sections.length ? pd.sections : defaultSections;
+
+          return (
             <div
-              className="w-full max-w-lg rounded-2xl border border-slate-200/70 bg-white shadow-xl overflow-hidden"
-              onClick={(e) => e.stopPropagation()}
+              className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/20 p-4 backdrop-blur-[2px]"
+              onClick={() => setPreviewDoc(null)}
             >
-              <div className="flex items-center justify-between border-b border-slate-100 bg-[#FAFBFD] px-5 py-4">
-                <div className="flex items-center gap-2">
-                  <FileCheck2 className="h-4 w-4 text-emerald-600" />
-                  <h3 className="text-sm font-semibold text-slate-800">Lịch sử Xác nhận</h3>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setHistoryDoc(null)}
-                  className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600 cursor-pointer"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              </div>
-              <div className="space-y-3 p-5 text-sm">
-                <div className="rounded-xl bg-[#FAFBFD] p-3.5 border border-slate-200/70">
-                  <div className="font-semibold text-slate-800">
-                    {historyDoc.title} <span className="font-mono text-xs text-sky-600">({historyDoc.ver})</span>
+              <div
+                className="flex max-h-[85vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-slate-200/70 bg-white shadow-xl"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <div className="flex items-start justify-between gap-3 border-b border-slate-100 bg-[#FAFBFD] px-5 py-4">
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <FileText className="h-4 w-4 text-sky-600 shrink-0" />
+                      <h3 className="text-sm font-semibold text-slate-800">{pd.title}</h3>
+                      <span className="rounded-full bg-sky-50 px-2 py-0.5 font-mono text-[11px] font-medium text-sky-700">
+                        {pd.ver}
+                      </span>
+                    </div>
+                    <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-500">
+                      <span>Loại: {pd.type}</span>
+                      <span>•</span>
+                      <span>Người duyệt: <strong className="font-medium text-slate-700">{pd.approver}</strong></span>
+                      <span>•</span>
+                      <span
+                        className={`inline-flex rounded-full px-2 py-0.5 text-[11px] font-medium ${getBadgeStyle(
+                          pd.cls
+                        )}`}
+                      >
+                        {pd.status}
+                      </span>
+                    </div>
                   </div>
-                  <div className="mt-1 text-xs text-slate-500">
-                    {historyDoc.type} • {historyDoc.approver}
+                  <button
+                    type="button"
+                    onClick={() => setPreviewDoc(null)}
+                    className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600 cursor-pointer shrink-0"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+
+                <div className="flex-1 overflow-y-auto space-y-3.5 p-5">
+                  {pd.summary && (
+                    <div className="rounded-xl border border-slate-200/70 bg-[#FAFBFD] p-3.5 text-xs leading-relaxed text-slate-700">
+                      <div className="mb-1 text-[11px] font-semibold text-sky-700">Tóm tắt tài liệu</div>
+                      {pd.summary}
+                    </div>
+                  )}
+
+                  {sections.map((sec, i) => (
+                    <div
+                      key={i}
+                      className="rounded-xl border border-slate-200/70 bg-white p-4 space-y-2"
+                    >
+                      <div className="text-xs font-semibold text-slate-800">{sec.heading}</div>
+                      {sec.body && (
+                        <p className="text-xs leading-relaxed text-slate-600">{sec.body}</p>
+                      )}
+                      {Array.isArray(sec.items) && sec.items.length > 0 && (
+                        <ul className="space-y-1.5 pl-4 list-disc text-xs text-slate-600">
+                          {sec.items.map((line, li) => (
+                            <li key={li} className="leading-relaxed">
+                              {line}
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                  ))}
+                </div>
+
+                <div className="flex items-center justify-between gap-2 border-t border-slate-100 bg-[#FAFBFD] px-5 py-3.5">
+                  <span className="text-xs text-slate-400">
+                    Dự án {project.code} • {project.dept}
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setPreviewDoc(null)}
+                      className="rounded-xl border border-slate-200/70 bg-white px-3.5 py-2 text-xs font-medium text-slate-600 hover:bg-slate-50 cursor-pointer"
+                    >
+                      Đóng
+                    </button>
+                    {pd.pending && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          handleApproveDoc(previewDoc.idx);
+                          setPreviewDoc(null);
+                        }}
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 px-4 py-2 text-xs font-medium text-white transition cursor-pointer"
+                      >
+                        <CheckCircle2 className="h-3.5 w-3.5" />
+                        Xác nhận tài liệu
+                      </button>
+                    )}
                   </div>
                 </div>
-                <ul className="space-y-2 text-xs text-slate-600">
-                  {logs
-                    .filter((l) => /tài liệu|phạm vi|scope/i.test(l))
-                    .slice(0, 5)
-                    .map((l, i) => (
-                      <li key={i} className="rounded-xl border border-slate-100 bg-[#FAFBFD] px-3 py-2">
-                        {l}
-                      </li>
-                    ))}
-                </ul>
               </div>
             </div>
-          </div>
-        )}
+          );
+        })()}
 
-        {/* Edit Wireframe Floating Modal */}
-        {wfModalOpen && (
+        {/* Document History Modal */}
+        {historyDoc && (() => {
+          const titleKey = String(historyDoc.title || '').toLowerCase();
+          const titleShort = titleKey.slice(0, 20);
+          const matchedLogs = logs.filter((l) => {
+            const lower = String(l).toLowerCase();
+            return (
+              (titleShort && lower.includes(titleShort)) ||
+              (historyDoc.ver && lower.includes(String(historyDoc.ver).toLowerCase()) &&
+                historyDoc.type && lower.includes(String(historyDoc.type).toLowerCase()))
+            );
+          });
+
+          const versionEntries = [
+            {
+              ver: historyDoc.ver || 'v1.0',
+              status: historyDoc.status || 'Đã xác nhận',
+              cls: historyDoc.cls || 'b-green',
+              actor: historyDoc.approver || project.deptLead,
+              note: historyDoc.pending
+                ? `Phiên bản hiện hành đang chờ ${historyDoc.approver || project.deptLead} xác nhận.`
+                : `Đã được ${historyDoc.approver || project.deptLead} xác nhận phạm vi (${historyDoc.status}).`,
+            },
+            {
+              ver: /^v1\.0/i.test(String(historyDoc.ver || '')) ? 'v0.9 (Bản thảo)' : 'v0.1 (Khởi tạo)',
+              status: 'Đã phát hành nháp',
+              cls: 'b-blue',
+              actor: project.techLead,
+              note: `Khởi tạo & gửi duyệt tài liệu "${historyDoc.title}" (${historyDoc.type}) cho ${project.dept}.`,
+            },
+          ];
+
+          return (
+            <div
+              className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/20 p-4 backdrop-blur-[2px]"
+              onClick={() => setHistoryDoc(null)}
+            >
+              <div
+                className="w-full max-w-lg rounded-2xl border border-slate-200/70 bg-white shadow-xl overflow-hidden"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <div className="flex items-center justify-between border-b border-slate-100 bg-[#FAFBFD] px-5 py-4">
+                  <div className="flex items-center gap-2">
+                    <FileCheck2 className="h-4 w-4 text-emerald-600" />
+                    <h3 className="text-sm font-semibold text-slate-800">Lịch sử Phiên bản & Xác nhận</h3>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setHistoryDoc(null)}
+                    className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600 cursor-pointer"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+                <div className="space-y-4 p-5 text-sm">
+                  <div className="rounded-xl bg-[#FAFBFD] p-3.5 border border-slate-200/70">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="font-semibold text-slate-800">
+                        {historyDoc.title}{' '}
+                        <span className="font-mono text-xs text-sky-600">({historyDoc.ver})</span>
+                      </div>
+                      <span
+                        className={`inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-medium ${getBadgeStyle(
+                          historyDoc.cls
+                        )}`}
+                      >
+                        {historyDoc.status}
+                      </span>
+                    </div>
+                    <div className="mt-1 text-xs text-slate-500">
+                      Loại: {historyDoc.type} • Người duyệt: {historyDoc.approver}
+                    </div>
+                  </div>
+
+                  <div className="space-y-2">
+                    <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                      Các mốc phiên bản của tài liệu này
+                    </div>
+                    {versionEntries.map((entry, idx) => (
+                      <div
+                        key={idx}
+                        className="rounded-xl border border-slate-200/70 bg-white px-3.5 py-2.5 text-xs"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-mono font-semibold text-sky-700">{entry.ver}</span>
+                          <span
+                            className={`inline-flex rounded-full px-2 py-0.5 text-[11px] font-medium ${getBadgeStyle(
+                              entry.cls
+                            )}`}
+                          >
+                            {entry.status}
+                          </span>
+                        </div>
+                        <div className="mt-1 text-slate-600 leading-relaxed">{entry.note}</div>
+                        <div className="mt-1 text-[11px] text-slate-400">Thực hiện: {entry.actor}</div>
+                      </div>
+                    ))}
+                  </div>
+
+                  {matchedLogs.length > 0 && (
+                    <div className="space-y-2">
+                      <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                        Nhật ký liên quan
+                      </div>
+                      <ul className="space-y-1.5 text-xs text-slate-600">
+                        {matchedLogs.slice(0, 4).map((l, i) => (
+                          <li
+                            key={i}
+                            className="rounded-xl border border-slate-100 bg-[#FAFBFD] px-3 py-2"
+                          >
+                            {l}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          );
+        })()}
+
+        {/* Add/Edit Wireframe Floating Modal */}
+        {wfModalMode && (
           <div
             className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/20 p-4 backdrop-blur-[2px]"
-            onClick={() => setWfModalOpen(false)}
+            onClick={() => setWfModalMode(null)}
           >
             <form
               onSubmit={handleSaveWireframe}
@@ -1784,10 +2474,14 @@ export default function ProjectCoreTabs({
               className="w-full max-w-lg overflow-hidden rounded-2xl border border-slate-200/70 bg-white shadow-xl"
             >
               <div className="flex items-center justify-between border-b border-slate-100 bg-[#FAFBFD] px-5 py-4">
-                <h3 className="text-sm font-semibold text-slate-800">Chỉnh sửa Giao diện mẫu (Wireframe)</h3>
+                <h3 className="text-sm font-semibold text-slate-800">
+                  {wfModalMode === 'add'
+                    ? 'Thêm màn hình Giao diện mẫu (Wireframe)'
+                    : 'Chỉnh sửa Giao diện mẫu (Wireframe)'}
+                </h3>
                 <button
                   type="button"
-                  onClick={() => setWfModalOpen(false)}
+                  onClick={() => setWfModalMode(null)}
                   className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600 cursor-pointer"
                 >
                   <X className="h-4 w-4" />
@@ -1795,10 +2489,11 @@ export default function ProjectCoreTabs({
               </div>
               <div className="space-y-3.5 p-5">
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-slate-500">Tiêu đề Wireframe</label>
+                  <label className="mb-1 block text-xs font-medium text-slate-500">Tiêu đề màn hình</label>
                   <input
                     value={wfTitle}
                     onChange={(e) => setWfTitle(e.target.value)}
+                    placeholder="VD: Màn hình Danh sách Hợp đồng & Bộ lọc"
                     autoFocus
                     className="w-full rounded-xl border border-slate-200/70 bg-[#FAFBFD] px-3 py-2 text-sm text-slate-700 focus:border-sky-300 focus:bg-white focus:outline-none"
                   />
@@ -1843,7 +2538,7 @@ export default function ProjectCoreTabs({
               <div className="flex justify-end gap-2 border-t border-slate-100 bg-[#FAFBFD] px-5 py-3.5">
                 <button
                   type="button"
-                  onClick={() => setWfModalOpen(false)}
+                  onClick={() => setWfModalMode(null)}
                   className="rounded-xl border border-slate-200/70 bg-white px-3.5 py-2 text-xs font-medium text-slate-600 hover:bg-slate-50 cursor-pointer"
                 >
                   Hủy
@@ -1852,18 +2547,18 @@ export default function ProjectCoreTabs({
                   type="submit"
                   className="rounded-xl bg-sky-500 hover:bg-sky-600 px-4 py-2 text-xs font-medium text-white transition cursor-pointer"
                 >
-                  Lưu thay đổi
+                  {wfModalMode === 'add' ? 'Thêm màn hình' : 'Lưu thay đổi'}
                 </button>
               </div>
             </form>
           </div>
         )}
 
-        {/* Edit Swimlane Floating Modal */}
-        {swimModalOpen && (
+        {/* Add/Edit Swimlane Floating Modal */}
+        {swimModalMode && (
           <div
             className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/20 p-4 backdrop-blur-[2px]"
-            onClick={() => setSwimModalOpen(false)}
+            onClick={() => setSwimModalMode(null)}
           >
             <form
               onSubmit={handleSaveSwimlane}
@@ -1871,10 +2566,14 @@ export default function ProjectCoreTabs({
               className="w-full max-w-lg overflow-hidden rounded-2xl border border-slate-200/70 bg-white shadow-xl"
             >
               <div className="flex items-center justify-between border-b border-slate-100 bg-[#FAFBFD] px-5 py-4">
-                <h3 className="text-sm font-semibold text-slate-800">Chỉnh sửa Sơ đồ Swimlane (mỗi dòng 1 bước)</h3>
+                <h3 className="text-sm font-semibold text-slate-800">
+                  {swimModalMode === 'add'
+                    ? 'Thêm luồng Swimlane mới (mỗi dòng 1 bước)'
+                    : 'Chỉnh sửa Sơ đồ Swimlane (mỗi dòng 1 bước)'}
+                </h3>
                 <button
                   type="button"
-                  onClick={() => setSwimModalOpen(false)}
+                  onClick={() => setSwimModalMode(null)}
                   className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600 cursor-pointer"
                 >
                   <X className="h-4 w-4" />
@@ -1882,13 +2581,22 @@ export default function ProjectCoreTabs({
               </div>
               <div className="space-y-3.5 p-5">
                 <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-500">Tên luồng nghiệp vụ</label>
+                  <input
+                    value={swimName}
+                    onChange={(e) => setSwimName(e.target.value)}
+                    placeholder="VD: Luồng phê duyệt & ký số hợp đồng"
+                    autoFocus
+                    className="w-full rounded-xl border border-slate-200/70 bg-[#FAFBFD] px-3 py-2 text-sm text-slate-700 focus:border-sky-300 focus:bg-white focus:outline-none"
+                  />
+                </div>
+                <div>
                   <label className="mb-1 block text-xs font-medium text-slate-500">1. Phòng ban ({project.dept})</label>
                   <textarea
                     rows={3}
                     value={swimUserText}
                     onChange={(e) => setSwimUserText(e.target.value)}
                     placeholder="Mỗi bước trên 1 dòng..."
-                    autoFocus
                     className="w-full rounded-xl border border-slate-200/70 bg-[#FAFBFD] px-3 py-2 text-xs text-slate-700 focus:border-sky-300 focus:bg-white focus:outline-none"
                   />
                 </div>
@@ -1916,7 +2624,7 @@ export default function ProjectCoreTabs({
               <div className="flex justify-end gap-2 border-t border-slate-100 bg-[#FAFBFD] px-5 py-3.5">
                 <button
                   type="button"
-                  onClick={() => setSwimModalOpen(false)}
+                  onClick={() => setSwimModalMode(null)}
                   className="rounded-xl border border-slate-200/70 bg-white px-3.5 py-2 text-xs font-medium text-slate-600 hover:bg-slate-50 cursor-pointer"
                 >
                   Hủy
@@ -1925,7 +2633,7 @@ export default function ProjectCoreTabs({
                   type="submit"
                   className="rounded-xl bg-sky-500 hover:bg-sky-600 px-4 py-2 text-xs font-medium text-white transition cursor-pointer"
                 >
-                  Lưu thay đổi
+                  {swimModalMode === 'add' ? 'Thêm luồng' : 'Lưu thay đổi'}
                 </button>
               </div>
             </form>
