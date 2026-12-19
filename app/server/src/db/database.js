@@ -13,6 +13,7 @@ import {
   defaultAiRoles,
   defaultAiUsage
 } from './seedData.js';
+import { AI_TOOL_BY_ID } from '../aiTools.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -347,42 +348,98 @@ function normalizeAiRoles(roles) {
     if (!id) continue;
     const def = defaultById.get(id.toLowerCase()) || null;
 
+    const rawHistory = Array.isArray(raw.history)
+      ? raw.history.filter((h) => h && typeof h === 'object')
+      : [];
+    const isUntouchedDefaultRole = Boolean(def) && rawHistory.length <= 1;
+
     const name = String(raw.name || def?.name || id).trim();
     const short = String(raw.short || def?.short || name).trim();
     const role = String(raw.role || def?.role || 'Trợ lý AI chuyên trách').trim();
-    const title = String(raw.title || def?.title || role || name).trim();
+    const title = isUntouchedDefaultRole
+      ? String(def.title || raw.title || role || name).trim()
+      : String(raw.title || def?.title || role || name).trim();
     const goal = String(raw.goal || def?.goal || role).trim();
     const rawTier = String(raw.tier || def?.tier || 'standard').toLowerCase();
     const tier = allowedTiers.has(rawTier) ? rawTier : 'standard';
 
-    const traits =
-      Array.isArray(raw.traits) && raw.traits.length > 0
+    const traits = isUntouchedDefaultRole && Array.isArray(def?.traits) && def.traits.length > 0
+      ? [...def.traits]
+      : Array.isArray(raw.traits) && raw.traits.length > 0
         ? raw.traits.map((t) => String(t || '').trim()).filter(Boolean)
         : def?.traits
           ? [...def.traits]
           : ['Chính xác', 'Thực tế', 'Súc tích'];
 
-    const persona = String(
-      raw.persona || def?.persona || raw.systemPrompt || `Bạn là ${name} trong Văn phòng Công nghệ QLDA.`
-    ).trim();
-    const instructions = String(
-      raw.instructions ?? def?.instructions ?? '### Nguyên tắc phản hồi\n- Trả lời tiếng Việt ngắn gọn, đúng chuyên môn và bám sát dữ liệu dự án.'
-    ).trim();
-    const systemPrompt = String(raw.systemPrompt || `${persona}\n\n${instructions}`).trim();
+    const persona = isUntouchedDefaultRole && def?.persona
+      ? String(def.persona).trim()
+      : String(
+          raw.persona || def?.persona || raw.systemPrompt || `Bạn là ${name} trong Văn phòng Công nghệ QLDA.`
+        ).trim();
+    const instructions = isUntouchedDefaultRole && def?.instructions
+      ? String(def.instructions).trim()
+      : String(
+          raw.instructions ?? def?.instructions ?? '### Nguyên tắc phản hồi\n- Trả lời tiếng Việt ngắn gọn, đúng chuyên môn và bám sát dữ liệu dự án.'
+        ).trim();
+    const systemPrompt = isUntouchedDefaultRole
+      ? `${persona}\n\n${instructions}`.trim()
+      : String(raw.systemPrompt || `${persona}\n\n${instructions}`).trim();
 
-    const defaultSkillsByName = new Map(
-      (def?.skills || []).map((sk) => [String(sk.name || '').toLowerCase(), sk])
-    );
-    const rawSkills = Array.isArray(raw.skills) ? raw.skills : def?.skills || [];
-    const skills = rawSkills
-      .map((s, idx) => {
-        const matchDef =
-          (s && typeof s === 'object' && defaultSkillsByName.get(String(s.name || '').toLowerCase())) ||
-          def?.skills?.[idx] ||
-          null;
-        return normalizeSkillItem(s, id, idx, matchDef);
-      })
-      .filter(Boolean);
+    let skills = [];
+    if (def && Array.isArray(def.skills) && def.skills.length > 0) {
+      const defByRef = new Map(def.skills.map((sk) => [String(sk.ref || '').toLowerCase(), sk]));
+      const defById = new Map(def.skills.map((sk) => [String(sk.id || '').toLowerCase(), sk]));
+      const defByName = new Map(def.skills.map((sk) => [String(sk.name || '').toLowerCase(), sk]));
+      const rawSkills = Array.isArray(raw.skills) ? raw.skills : [];
+
+      const normalizedRawSkills = rawSkills
+        .map((s, idx) => {
+          const isObj = s && typeof s === 'object';
+          const matchDef = isObj
+            ? defByRef.get(String(s.ref || '').toLowerCase()) ||
+              defById.get(String(s.id || '').toLowerCase()) ||
+              defByName.get(String(s.name || '').toLowerCase()) ||
+              null
+            : null;
+          return normalizeSkillItem(s, id, idx, matchDef);
+        })
+        .filter(Boolean);
+
+      const customSkills = normalizedRawSkills.filter(
+        (s) => s.isDefault === false || s.status === 'custom'
+      );
+      const existingDefaultSkills = normalizedRawSkills.filter(
+        (s) => s.isDefault !== false && s.status !== 'custom'
+      );
+      const existingByRef = new Map(
+        existingDefaultSkills.map((s) => [String(s.ref || '').toLowerCase(), s])
+      );
+      const existingById = new Map(
+        existingDefaultSkills.map((s) => [String(s.id || '').toLowerCase(), s])
+      );
+
+      const upgradedDefaults = def.skills.map((defSk) => {
+        const refKey = String(defSk.ref || '').toLowerCase();
+        const idKey = String(defSk.id || '').toLowerCase();
+        const existing = existingByRef.get(refKey) || existingById.get(idKey) || null;
+        if (existing && Number(existing.version || 1) >= Number(defSk.version || 2)) {
+          return existing;
+        }
+        const enabled = existing ? existing.enabled !== false && existing.status !== 'disabled' : defSk.enabled !== false;
+        return {
+          ...structuredClone(defSk),
+          enabled,
+          status: enabled ? 'active' : 'disabled'
+        };
+      });
+
+      skills = [...upgradedDefaults, ...customSkills];
+    } else {
+      const rawSkills = Array.isArray(raw.skills) ? raw.skills : [];
+      skills = rawSkills
+        .map((s, idx) => normalizeSkillItem(s, id, idx, null))
+        .filter(Boolean);
+    }
 
     const lessons = Array.isArray(raw.lessons)
       ? raw.lessons
@@ -416,37 +473,43 @@ function normalizeAiRoles(roles) {
       : [];
 
     const history =
-      Array.isArray(raw.history) && raw.history.length > 0
-        ? raw.history.filter((h) => h && typeof h === 'object')
-        : def?.history
+      rawHistory.length > 1
+        ? rawHistory
+        : isUntouchedDefaultRole && def?.history
           ? structuredClone(def.history)
-          : [
-              {
-                version: 1,
-                summary: 'Khởi tạo mặc định',
-                by: 'Hệ thống',
-                at: '2026-04-15 09:00',
-                name,
-                title,
-                traits: [...traits],
-                persona,
-                instructions
-              }
-            ];
+          : rawHistory.length === 1
+            ? rawHistory
+            : [
+                {
+                  version: 1,
+                  summary: 'Khởi tạo mặc định',
+                  by: 'Hệ thống',
+                  at: '2026-04-15 09:00',
+                  name,
+                  title,
+                  traits: [...traits],
+                  persona,
+                  instructions
+                }
+              ];
 
     const rubric =
-      Array.isArray(raw.rubric) && raw.rubric.length > 0
-        ? raw.rubric.map((r) => String(r || '').trim()).filter(Boolean)
-        : def?.rubric
-          ? [...def.rubric]
-          : [];
+      isUntouchedDefaultRole && Array.isArray(def?.rubric) && def.rubric.length > 0
+        ? [...def.rubric]
+        : Array.isArray(raw.rubric) && raw.rubric.length > 0
+          ? raw.rubric.map((r) => String(r || '').trim()).filter(Boolean)
+          : def?.rubric
+            ? [...def.rubric]
+            : [];
 
     const guardrails =
-      Array.isArray(raw.guardrails) && raw.guardrails.length > 0
-        ? raw.guardrails.map((g) => String(g || '').trim()).filter(Boolean)
-        : def?.guardrails
-          ? [...def.guardrails]
-          : [];
+      isUntouchedDefaultRole && Array.isArray(def?.guardrails) && def.guardrails.length > 0
+        ? [...def.guardrails]
+        : Array.isArray(raw.guardrails) && raw.guardrails.length > 0
+          ? raw.guardrails.map((g) => String(g || '').trim()).filter(Boolean)
+          : def?.guardrails
+            ? [...def.guardrails]
+            : [];
 
     const pipelineStages =
       Array.isArray(raw.pipelineStages) && raw.pipelineStages.length > 0
@@ -455,10 +518,21 @@ function normalizeAiRoles(roles) {
           ? [...def.pipelineStages]
           : [];
 
-    const tools = Array.isArray(raw.tools)
+    const rawTools = Array.isArray(raw.tools)
       ? raw.tools.map((t) => String(t || '').trim()).filter(Boolean)
-      : def?.tools
-        ? [...def.tools]
+      : [];
+    const validCatalogTools = rawTools.filter((t) => AI_TOOL_BY_ID.has(t));
+    const tools =
+      validCatalogTools.length > 0
+        ? validCatalogTools
+        : def?.tools
+          ? [...def.tools]
+          : rawTools;
+
+    const disabledTools = Array.isArray(raw.disabledTools)
+      ? raw.disabledTools.map((t) => String(t || '').trim()).filter(Boolean)
+      : def?.disabledTools
+        ? [...def.disabledTools]
         : [];
 
     const quickPrompts = Array.isArray(raw.quickPrompts)
@@ -504,6 +578,7 @@ function normalizeAiRoles(roles) {
       guardrails,
       pipelineStages,
       tools,
+      disabledTools,
       quickPrompts
     });
   }

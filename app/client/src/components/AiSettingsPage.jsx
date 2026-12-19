@@ -156,6 +156,7 @@ export default function AiSettingsPage({
   aiLimits = null,
   aiUsage = [],
   aiRoles = [],
+  aiToolCatalog = [],
   currentUser,
   onStateUpdate,
   onToast,
@@ -1564,6 +1565,7 @@ export default function AiSettingsPage({
           initialPane={studioInitialPane}
           aiProviders={aiProviders}
           aiUsage={aiUsage}
+          aiToolCatalog={aiToolCatalog}
           currentUser={currentUser}
           onClose={() => setStudioRoleId(null)}
           onStateUpdate={onStateUpdate}

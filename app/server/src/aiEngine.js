@@ -1,3 +1,5 @@
+import { getEnabledToolsForRole, buildToolSchemaPrompt } from './aiTools.js';
+
 export const AGENT_PROFILES = {
   presenter: {
     id: 'presenter',
@@ -176,15 +178,22 @@ export function buildRoleSystemPrompt(profile) {
     sections.push(`Tính cách & Phong cách làm việc: ${traits.join(' · ')}`);
   }
 
+  const MAX_TRAINING_CHARS = 36000;
+  let usedTrainingChars = 0;
+
   const activeLessons = Array.isArray(profile?.lessons)
     ? profile.lessons.filter((l) => l && l.active !== false && String(l.text || '').trim())
     : [];
   if (activeLessons.length > 0) {
-    sections.push(
-      `Bài học kinh nghiệm bắt buộc tuân thủ:\n${activeLessons
-        .map((l, i) => `${i + 1}. ${String(l.text).trim()}`)
-        .join('\n')}`
-    );
+    const lessonBlock = `Bài học kinh nghiệm bắt buộc tuân thủ:\n${activeLessons
+      .map((l, i) => `${i + 1}. ${String(l.text).trim()}`)
+      .join('\n')}`;
+    const trimmedLesson =
+      lessonBlock.length <= MAX_TRAINING_CHARS
+        ? lessonBlock
+        : `${lessonBlock.slice(0, MAX_TRAINING_CHARS - 3)}...`;
+    sections.push(trimmedLesson);
+    usedTrainingChars += trimmedLesson.length;
   }
 
   const enabledSkills = Array.isArray(profile?.skills)
@@ -196,36 +205,55 @@ export function buildRoleSystemPrompt(profile) {
           (String(s.name || '').trim() || String(s.desc || '').trim() || String(s.body || '').trim())
       )
     : [];
-  if (enabledSkills.length > 0) {
-    const skillLines = enabledSkills.map((s) => {
+  if (enabledSkills.length > 0 && usedTrainingChars < MAX_TRAINING_CHARS) {
+    const skillBlocks = [];
+    for (const s of enabledSkills) {
+      if (usedTrainingChars >= MAX_TRAINING_CHARS) break;
+      const sRef = String(s.ref || '').trim();
       const sName = String(s.name || 'Kỹ năng').trim();
       const sDesc = String(s.desc || '').trim();
       const sBody = String(s.body || '').trim();
-      const detail = sBody && sBody !== sDesc ? `${sDesc ? `${sDesc} — ` : ''}${sBody}` : sDesc || sBody;
-      return detail ? `- [${sName}]: ${detail}` : `- [${sName}]`;
-    });
-    sections.push(`Kỹ năng & Playbook đang bật:\n${skillLines.join('\n')}`);
+      const heading = sRef ? `#### [${sRef}] ${sName}` : `#### ${sName}`;
+      const detail =
+        sBody && sBody !== sDesc
+          ? `${sDesc ? `_${sDesc}_\n` : ''}${sBody}`
+          : sDesc || sBody;
+      const block = detail ? `${heading}\n${detail}` : heading;
+      const remaining = MAX_TRAINING_CHARS - usedTrainingChars;
+      if (block.length <= remaining) {
+        skillBlocks.push(block);
+        usedTrainingChars += block.length;
+      } else if (remaining > 40) {
+        skillBlocks.push(`${block.slice(0, remaining - 3)}...`);
+        usedTrainingChars = MAX_TRAINING_CHARS;
+      } else {
+        break;
+      }
+    }
+    if (skillBlocks.length > 0) {
+      sections.push(`Kỹ năng & Playbook chuyên gia đang bật:\n${skillBlocks.join('\n\n')}`);
+    }
   }
 
   const docs = Array.isArray(profile?.docs)
     ? profile.docs.filter((d) => d && (String(d.title || '').trim() || String(d.body || '').trim()))
     : [];
-  if (docs.length > 0) {
-    const DOC_CHAR_CAP = 12000;
-    let usedChars = 0;
+  if (docs.length > 0 && usedTrainingChars < MAX_TRAINING_CHARS) {
     const docBlocks = [];
     for (const d of docs) {
-      if (usedChars >= DOC_CHAR_CAP) break;
+      if (usedTrainingChars >= MAX_TRAINING_CHARS) break;
       const dTitle = String(d.title || 'Tài liệu tham chiếu').trim();
       const dBody = String(d.body || '').trim();
       const block = `#### ${dTitle}\n${dBody}`;
-      const remaining = DOC_CHAR_CAP - usedChars;
+      const remaining = MAX_TRAINING_CHARS - usedTrainingChars;
       if (block.length <= remaining) {
         docBlocks.push(block);
-        usedChars += block.length;
+        usedTrainingChars += block.length;
+      } else if (remaining > 40) {
+        docBlocks.push(`${block.slice(0, remaining - 3)}...`);
+        usedTrainingChars = MAX_TRAINING_CHARS;
       } else {
-        docBlocks.push(`${block.slice(0, Math.max(0, remaining - 3))}...`);
-        usedChars = DOC_CHAR_CAP;
+        break;
       }
     }
     if (docBlocks.length > 0) {
@@ -359,7 +387,19 @@ function buildCompactProjectSummary(project, allProjects = []) {
     uiApproved: Boolean(project.uiApproved),
     swimlaneApproved: Boolean(project.swimlaneApproved),
     healthScore: computeHealthScore(project),
+    archStack: project.archStack || '',
+    archCore: project.archCore || '',
     why: project.why || null,
+    swimlane: project.swimlane || null,
+    wireframe: project.wireframe || null,
+    members: Array.isArray(project.members)
+      ? project.members.map((m) => ({
+          name: m.name,
+          role: m.role,
+          side: m.side,
+          perm: m.perm
+        }))
+      : [],
     idea: {
       version: idea.version || '',
       preset: idea.preset || '',
@@ -367,8 +407,29 @@ function buildCompactProjectSummary(project, allProjects = []) {
       activeBlocksCount: Array.isArray(idea.activeBlocks) ? idea.activeBlocks.length : 0,
       extractedReqsCount: Array.isArray(idea.extractedReqs) ? idea.extractedReqs.length : 0
     },
-    scope: scope.map((s) => ({ id: s.id, name: s.name, ver: s.ver, uat: s.uat })),
+    scope: scope.map((s) => ({
+      id: s.id,
+      name: s.name,
+      ...(s.module ? { module: s.module } : {}),
+      ac: s.ac || '',
+      ver: s.ver,
+      uat: s.uat
+    })),
     erdTables: erd.map((e) => String(e.head || '').split('(')[0].trim()).filter(Boolean),
+    erd: erd.map((e) => ({ head: e.head, body: e.body })),
+    items: items.map((i) => ({
+      id: i.id,
+      title: i.title,
+      feature: i.feature,
+      sprint: i.sprint,
+      assignee: i.assignee,
+      side: i.side,
+      start: i.start,
+      end: i.end,
+      pts: i.pts,
+      status: i.status,
+      dep: i.dep
+    })),
     tasks: {
       total: items.length,
       done: items.filter((i) => i.status === 'done').length,
@@ -749,6 +810,75 @@ function resolveProviderCandidates(profile, aiProviders = null) {
   return candidates;
 }
 
+function parseAgentToolResponse(rawText, enabledToolIdSet) {
+  const text = String(rawText || '').trim();
+  if (!text) {
+    return { reply: '', toolCalls: [], handoff: null };
+  }
+
+  let candidate = text
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
+
+  let parsed = null;
+  try {
+    parsed = JSON.parse(candidate);
+  } catch {
+    const firstBrace = candidate.indexOf('{');
+    const lastBrace = candidate.lastIndexOf('}');
+    if (firstBrace >= 0 && lastBrace > firstBrace) {
+      try {
+        parsed = JSON.parse(candidate.slice(firstBrace, lastBrace + 1));
+      } catch {
+        parsed = null;
+      }
+    }
+  }
+
+  if (!parsed || typeof parsed !== 'object' || typeof parsed.reply !== 'string' || !parsed.reply.trim()) {
+    return { reply: text, toolCalls: [], handoff: null };
+  }
+
+  const rawCalls = Array.isArray(parsed.tool_calls)
+    ? parsed.tool_calls
+    : Array.isArray(parsed.toolCalls)
+      ? parsed.toolCalls
+      : [];
+
+  const toolCalls = [];
+  rawCalls.forEach((tc, idx) => {
+    if (!tc || typeof tc !== 'object') return;
+    const toolName = String(tc.tool || '').trim();
+    if (!toolName || !enabledToolIdSet.has(toolName)) return; // Strict RBAC tool guard
+    toolCalls.push({
+      id: `tc_${Date.now().toString(36)}_${idx + 1}`,
+      tool: toolName,
+      label: String(tc.label || toolName).trim(),
+      preview: String(tc.preview || '').trim(),
+      params: tc.params && typeof tc.params === 'object' ? tc.params : {}
+    });
+  });
+
+  let handoff = null;
+  if (parsed.handoff && typeof parsed.handoff === 'object') {
+    const hAgent = String(parsed.handoff.agentId || '').trim();
+    if (hAgent) {
+      handoff = {
+        agentId: hAgent,
+        label: String(parsed.handoff.label || `Bàn giao cho ${hAgent}`).trim(),
+        prompt: String(parsed.handoff.prompt || '').trim()
+      };
+    }
+  }
+
+  return {
+    reply: parsed.reply.trim(),
+    toolCalls,
+    handoff
+  };
+}
+
 export async function generateAgentChatReply({
   agentId,
   message,
@@ -764,6 +894,10 @@ export async function generateAgentChatReply({
   const systemPrompt = buildRoleSystemPrompt(profile);
   const temperature = resolveTemperature(aiConfig);
 
+  const enabledTools = project ? getEnabledToolsForRole(profile) : [];
+  const enabledToolIdSet = new Set(enabledTools.map((t) => t.id));
+  const useToolCalling = Boolean(project && enabledTools.length > 0);
+
   const historyBlock =
     Array.isArray(recentMessages) && recentMessages.length > 0
       ? `\n\nLịch sử trao đổi gần nhất:\n${recentMessages
@@ -772,7 +906,13 @@ export async function generateAgentChatReply({
           .join('\n')}`
       : '';
 
-  const userPrompt = `Dữ liệu dự án thời gian thực (JSON):\n${JSON.stringify(summaryJson)}${historyBlock}\n\nCâu hỏi / yêu cầu từ người dùng: ${message}\n\nHãy trả lời ngắn gọn 3-5 câu bằng tiếng Việt tự nhiên, đúng chuyên môn vai trò của bạn và bám sát dữ liệu thực tế (có dẫn mã dự án/task/UAT/CR nếu có).`;
+  const toolBlock = useToolCalling
+    ? `\n\n${buildToolSchemaPrompt(enabledTools)}\n\nQUY TẮC THỰC THI & ĐỊNH DẠNG ĐẦU RA BẮT BUỘC:\n- Nếu người dùng yêu cầu tạo, sửa, xóa, phân tích cập nhật hoặc lập kế hoạch dữ liệu dự án, HÃY điền các lệnh thực thi vào mảng \`tool_calls\` bằng ĐÚNG tên công cụ trong danh sách trên.\n- Chỉ dùng các công cụ được liệt kê; không tự bịa tên công cụ ngoài danh sách; tuyệt đối không tự ký V1 (signedOff).\n- Trả về DUY NHẤT một đối tượng JSON hợp lệ (không bọc markdown fence, không thêm văn bản ngoài JSON) theo đúng cấu trúc:\n{\n  "reply": "Giải thích ngắn gọn 2-4 dòng bằng tiếng Việt về phân tích và các thao tác bạn đề xuất/thực hiện.",\n  "tool_calls": [\n    { "tool": "ten_cong_cu", "label": "Nhãn ngắn gọn mô tả thao tác", "preview": "Tóm tắt đối tượng ảnh hưởng (VD: T-07, T-08 gắn F-04)", "params": {} }\n  ],\n  "handoff": null\n}\n- Trường \`handoff\` để \`null\` hoặc \`{ "agentId": "presenter|ba_sa|planner|qa|scope|pulse", "label": "Bàn giao ...", "prompt": "Yêu cầu bàn giao cụ thể" }\` nếu bước tiếp theo thuộc vai trò AI khác.`
+    : '\n\nHãy trả lời ngắn gọn 3-5 câu bằng tiếng Việt tự nhiên, đúng chuyên môn vai trò của bạn và bám sát dữ liệu thực tế (có dẫn mã dự án/task/UAT/CR nếu có).';
+
+  const userPrompt = `Dữ liệu dự án thời gian thực (JSON):\n${JSON.stringify(summaryJson)}${historyBlock}\n\nCâu hỏi / yêu cầu từ người dùng: ${message}${toolBlock}`;
+  const llmMaxTokens = useToolCalling ? 3600 : 2000;
+  const llmTimeoutMs = useToolCalling ? 55000 : 45000;
 
   // 1. Multi-provider routing: primaryModel -> fallbackModel -> first enabled keyed provider
   const candidates = resolveProviderCandidates(profile, aiProviders);
@@ -784,12 +924,17 @@ export async function generateAgentChatReply({
         systemPrompt,
         userPrompt,
         temperature,
-        maxTokens: 480,
-        timeoutMs: 12000
+        maxTokens: llmMaxTokens,
+        timeoutMs: llmTimeoutMs
       });
       const costVnd = estimateCostVnd(res.model, res.tokensIn, res.tokensOut);
+      const parsedOut = useToolCalling
+        ? parseAgentToolResponse(res.text, enabledToolIdSet)
+        : { reply: res.text, toolCalls: [], handoff: null };
       return {
-        reply: res.text,
+        reply: parsedOut.reply,
+        toolCalls: parsedOut.toolCalls,
+        handoff: parsedOut.handoff,
         engine: res.engineMode,
         engineMode: res.engineMode,
         modelUsed: res.model,
@@ -841,12 +986,17 @@ export async function generateAgentChatReply({
         systemPrompt,
         userPrompt,
         temperature,
-        maxTokens: 480,
-        timeoutMs: 12000
+        maxTokens: llmMaxTokens,
+        timeoutMs: llmTimeoutMs
       });
       const costVnd = estimateCostVnd(res.model, res.tokensIn, res.tokensOut);
+      const parsedOut = useToolCalling
+        ? parseAgentToolResponse(res.text, enabledToolIdSet)
+        : { reply: res.text, toolCalls: [], handoff: null };
       return {
-        reply: res.text,
+        reply: parsedOut.reply,
+        toolCalls: parsedOut.toolCalls,
+        handoff: parsedOut.handoff,
         engine: legacyMode,
         engineMode: res.engineMode,
         modelUsed: res.model,
@@ -871,6 +1021,8 @@ export async function generateAgentChatReply({
       recentMessages,
       aiRoles
     }),
+    toolCalls: [],
+    handoff: null,
     engine: 'local',
     engineMode: 'local',
     modelUsed: 'QLDA Local Engine',
@@ -927,8 +1079,8 @@ export async function testProviderConnection(provider, modelOverride = '') {
       systemPrompt: 'Bạn là trợ lý kiểm tra kết nối hệ thống QLDA.',
       userPrompt: 'Trả lời 1 câu ngắn tiếng Việt xác nhận kết nối thành công.',
       temperature: 0.2,
-      maxTokens: 60,
-      timeoutMs: 10000
+      maxTokens: 120,
+      timeoutMs: 25000
     });
     return {
       ok: true,
@@ -1265,8 +1417,8 @@ export async function analyzeTrainingFile({
         systemPrompt: 'Bạn là bộ phân tích tài liệu huấn luyện AI Agent của QLDA. Chỉ trả về JSON hợp lệ.',
         userPrompt: llmPrompt,
         temperature: 0.2,
-        maxTokens: 1200,
-        timeoutMs: 15000
+        maxTokens: 1600,
+        timeoutMs: 45000
       });
 
       const jsonMatch = res.text.match(/\{[\s\S]*\}/);
@@ -2136,4 +2288,1508 @@ export async function sendWebhookAlert(webhookUrl, payload) {
       detail: `Không thể kết nối webhook: ${err?.message || 'Timeout / Network error'}`
     };
   }
+}
+
+// ============================================================================
+// AI PRESENTER — Interactive Slide Deck Generator
+// ============================================================================
+
+const PRESENTATION_TRIGGER_REGEX =
+  /slide|trình bày|thuyết trình|biểu đồ|chart|roi|báo cáo|deck|tổng hợp|ý tưởng|giới thiệu|trình chiếu|sếp|ban giám đốc|phân tích|tạo|làm|vẽ|storyboard|mockup|nghiệm thu|bàn giao/i;
+
+const ALLOWED_AUDIENCE_MODES = new Set(['executive', 'partner', 'handover']);
+const ALLOWED_SLIDE_SCENES = new Set([
+  'office_overload',
+  'ai_assistant',
+  'team_collab',
+  'executive_growth'
+]);
+const PARTNER_AUDIENCE_REGEX =
+  /phòng ban|đối tác|người dùng|storyboard|mockup|giao diện|cách dùng|nhân viên/i;
+const HANDOVER_AUDIENCE_REGEX =
+  /nghiệm thu|bàn giao|uat|go-live|hoàn thành|hướng dẫn/i;
+
+export function resolveAudienceMode(audienceMode, message = '') {
+  const explicit = String(audienceMode || '').trim().toLowerCase();
+  if (ALLOWED_AUDIENCE_MODES.has(explicit)) return explicit;
+  const text = String(message || '');
+  if (PARTNER_AUDIENCE_REGEX.test(text)) return 'partner';
+  if (HANDOVER_AUDIENCE_REGEX.test(text)) return 'handover';
+  return 'executive';
+}
+
+export function shouldGeneratePresentation(agentId, message, fileText) {
+  const raw = String(agentId || '').trim().toLowerCase();
+  const normalized = AGENT_ALIASES[raw] || raw;
+  if (normalized !== 'presenter') return false;
+  const hasFile = Boolean(String(fileText || '').trim());
+  const hasKeyword = PRESENTATION_TRIGGER_REGEX.test(String(message || ''));
+  return hasFile || hasKeyword;
+}
+
+function nowPresentationStamp() {
+  const d = new Date();
+  const dd = String(d.getDate()).padStart(2, '0');
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const yyyy = d.getFullYear();
+  const hh = String(d.getHours()).padStart(2, '0');
+  const mi = String(d.getMinutes()).padStart(2, '0');
+  return `${dd}/${mm}/${yyyy} ${hh}:${mi}`;
+}
+
+function parsePresentationJson(rawText) {
+  let cleaned = String(rawText || '').trim();
+  if (!cleaned) return null;
+
+  // Strip markdown code fences if present
+  cleaned = cleaned.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
+
+  const firstBrace = cleaned.indexOf('{');
+  const lastBrace = cleaned.lastIndexOf('}');
+  if (firstBrace === -1 || lastBrace === -1 || lastBrace <= firstBrace) {
+    return null;
+  }
+
+  const candidate = cleaned.slice(firstBrace, lastBrace + 1);
+  try {
+    const parsed = JSON.parse(candidate);
+    if (!parsed || typeof parsed !== 'object') return null;
+    if (!Array.isArray(parsed.slides) || parsed.slides.length < 3) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Strict SVG sanitizer for AI-authored slide artwork.
+ * Extracts <svg>...</svg>, strips dangerous tags/attributes/URIs, ensures viewBox, and caps size.
+ */
+export function sanitizeAiSvg(rawSvg) {
+  if (typeof rawSvg !== 'string' || !rawSvg.trim()) return '';
+
+  const match = rawSvg.match(/<svg\b[\s\S]*?<\/svg>/i);
+  if (!match) return '';
+
+  let svg = match[0];
+
+  // Strip comments & XML/DOCTYPE declarations
+  svg = svg.replace(/<!--[\s\S]*?-->/g, '');
+  svg = svg.replace(/<\?[\s\S]*?\?>/g, '');
+  svg = svg.replace(/<!DOCTYPE[\s\S]*?>/gi, '');
+
+  // Strip dangerous paired & self-closing tags completely
+  const forbiddenTags = [
+    'script',
+    'foreignObject',
+    'iframe',
+    'object',
+    'embed',
+    'style',
+    'link',
+    'meta',
+    'use',
+    'image'
+  ];
+  for (const tag of forbiddenTags) {
+    const pairedRe = new RegExp(`<${tag}\\b[^>]*>[\\s\\S]*?<\\/${tag}\\s*>`, 'gi');
+    const singleRe = new RegExp(`<${tag}\\b[^>]*\\/?>`, 'gi');
+    const closeRe = new RegExp(`<\\/${tag}\\s*>`, 'gi');
+    // Repeat until stable to prevent nested bypasses
+    let prev;
+    do {
+      prev = svg;
+      svg = svg.replace(pairedRe, '').replace(singleRe, '').replace(closeRe, '');
+    } while (svg !== prev);
+  }
+
+  // Strip all inline event handlers (onclick=, onmouseover=, onload=, etc.)
+  svg = svg.replace(/\s+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '');
+
+  // Strip javascript: and data:text/html URIs in attributes or anywhere
+  svg = svg.replace(
+    /\s+(?:xlink:)?(?:href|src|action|formaction)\s*=\s*(?:"\s*(?:javascript:|data\s*:\s*text\/html)[^"]*"|'\s*(?:javascript:|data\s*:\s*text\/html)[^']*'|[^\s>]*(?:javascript:|data\s*:\s*text\/html)[^\s>]*)/gi,
+    ''
+  );
+  svg = svg.replace(/javascript\s*:/gi, '');
+  svg = svg.replace(/data\s*:\s*text\/html/gi, '');
+
+  // Ensure root <svg> has viewBox (default 0 0 480 340) and xmlns
+  svg = svg.replace(/^<svg\b([^>]*)>/i, (full, attrs) => {
+    let updatedAttrs = attrs || '';
+    if (!/\bviewBox\s*=/i.test(updatedAttrs)) {
+      updatedAttrs = ` viewBox="0 0 480 340"${updatedAttrs}`;
+    }
+    if (!/\bxmlns\s*=/i.test(updatedAttrs)) {
+      updatedAttrs = ` xmlns="http://www.w3.org/2000/svg"${updatedAttrs}`;
+    }
+    return `<svg${updatedAttrs}>`;
+  });
+
+  svg = svg.trim();
+  if (!svg || svg.length > 12000) return '';
+  if (!/^<svg\b/i.test(svg) || !/<\/svg>$/i.test(svg)) return '';
+
+  return svg;
+}
+
+function escapeSvgText(value, maxLen = 36) {
+  return String(value || '')
+    .trim()
+    .slice(0, maxLen)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function buildFallbackDomainSvg(kind, title = 'QLDA', subtitle = 'Phòng ban') {
+  const safeTitle = escapeSvgText(title, 28);
+  const safeSub = escapeSvgText(subtitle, 26);
+
+  if (kind === 'visual_split') {
+    return `<svg viewBox="0 0 480 340" xmlns="http://www.w3.org/2000/svg"><rect x="8" y="8" width="464" height="324" rx="24" fill="#F8FAFC" stroke="#DBEAFE" stroke-width="2"/><rect x="30" y="34" width="190" height="272" rx="18" fill="#EFF6FF" stroke="#93C5FD" stroke-width="1.5"/><rect x="46" y="54" width="110" height="22" rx="11" fill="#DBEAFE"/><text x="101" y="69" text-anchor="middle" font-family="system-ui, sans-serif" font-size="11" font-weight="700" fill="#1E3A8A">QUY TRÌNH MỚI</text><rect x="46" y="92" width="158" height="46" rx="12" fill="#FFFFFF" stroke="#DBEAFE"/><circle cx="66" cy="115" r="10" fill="#2563EB"/><text x="66" y="119" text-anchor="middle" font-family="system-ui, sans-serif" font-size="11" font-weight="700" fill="#FFFFFF">1</text><text x="86" y="112" font-family="system-ui, sans-serif" font-size="11" font-weight="700" fill="#0F172A">Nhập liệu chuẩn</text><text x="86" y="127" font-family="system-ui, sans-serif" font-size="10" fill="#64748B">${safeSub}</text><rect x="46" y="152" width="158" height="46" rx="12" fill="#FFFFFF" stroke="#DBEAFE"/><circle cx="66" cy="175" r="10" fill="#10B981"/><text x="66" y="179" text-anchor="middle" font-family="system-ui, sans-serif" font-size="11" font-weight="700" fill="#FFFFFF">2</text><text x="86" y="172" font-family="system-ui, sans-serif" font-size="11" font-weight="700" fill="#0F172A">Đối chiếu tự động</text><text x="86" y="187" font-family="system-ui, sans-serif" font-size="10" fill="#64748B">Kiểm tra SLA tức thì</text><rect x="46" y="212" width="158" height="46" rx="12" fill="#FEF3C7" stroke="#F59E0B"/><circle cx="66" cy="235" r="10" fill="#F59E0B"/><text x="66" y="239" text-anchor="middle" font-family="system-ui, sans-serif" font-size="11" font-weight="700" fill="#FFFFFF">3</text><text x="86" y="232" font-family="system-ui, sans-serif" font-size="11" font-weight="700" fill="#0F172A">Phê duyệt &amp; Lưu vết</text><text x="86" y="247" font-family="system-ui, sans-serif" font-size="10" fill="#64748B">100% Audit Log</text><path d="M226 170 L256 170" stroke="#2563EB" stroke-width="3" stroke-linecap="round"/><polygon points="256,164 268,170 256,176" fill="#2563EB"/><rect x="274" y="48" width="176" height="244" rx="18" fill="#1E3A8A"/><rect x="292" y="68" width="140" height="24" rx="12" fill="#2563EB"/><text x="362" y="84" text-anchor="middle" font-family="system-ui, sans-serif" font-size="11" font-weight="700" fill="#EFF6FF">${safeTitle}</text><rect x="292" y="110" width="140" height="68" rx="14" fill="#EFF6FF"/><text x="362" y="138" text-anchor="middle" font-family="system-ui, sans-serif" font-size="24" font-weight="800" fill="#2563EB">-85%</text><text x="362" y="160" text-anchor="middle" font-family="system-ui, sans-serif" font-size="11" font-weight="600" fill="#0F172A">Thời gian xử lý</text><rect x="292" y="194" width="140" height="76" rx="14" fill="#ECFDF5"/><text x="362" y="222" text-anchor="middle" font-family="system-ui, sans-serif" font-size="20" font-weight="800" fill="#10B981">100% RBAC</text><text x="362" y="244" text-anchor="middle" font-family="system-ui, sans-serif" font-size="11" font-weight="600" fill="#0F172A">Minh bạch &amp; An toàn</text></svg>`;
+  }
+
+  // Default: hero_cover bespoke architectural card illustration
+  return `<svg viewBox="0 0 480 340" xmlns="http://www.w3.org/2000/svg"><rect x="10" y="10" width="460" height="320" rx="26" fill="#EFF6FF" stroke="#DBEAFE" stroke-width="2"/><rect x="34" y="42" width="260" height="200" rx="18" fill="#FFFFFF" stroke="#93C5FD" stroke-width="1.5"/><rect x="52" y="62" width="108" height="22" rx="11" fill="#DBEAFE"/><text x="106" y="77" text-anchor="middle" font-family="system-ui, sans-serif" font-size="11" font-weight="700" fill="#1E3A8A">QLDA PLATFORM</text><text x="52" y="112" font-family="system-ui, sans-serif" font-size="15" font-weight="800" fill="#0F172A">${safeTitle}</text><text x="52" y="132" font-family="system-ui, sans-serif" font-size="11" fill="#64748B">${safeSub}</text><rect x="52" y="152" width="224" height="12" rx="6" fill="#EFF6FF"/><rect x="52" y="152" width="176" height="12" rx="6" fill="#2563EB"/><rect x="52" y="176" width="104" height="44" rx="12" fill="#ECFDF5" stroke="#10B981"/><text x="104" y="196" text-anchor="middle" font-family="system-ui, sans-serif" font-size="13" font-weight="800" fill="#10B981">SLA Chuẩn</text><text x="104" y="211" text-anchor="middle" font-family="system-ui, sans-serif" font-size="10" fill="#0F172A">Theo dõi Realtime</text><rect x="170" y="176" width="106" height="44" rx="12" fill="#FEF3C7" stroke="#F59E0B"/><text x="223" y="196" text-anchor="middle" font-family="system-ui, sans-serif" font-size="13" font-weight="800" fill="#B45309">V1.0 Ready</text><text x="223" y="211" text-anchor="middle" font-family="system-ui, sans-serif" font-size="10" fill="#0F172A">Kiểm thử AC</text><rect x="314" y="56" width="134" height="118" rx="18" fill="#1E3A8A"/><text x="381" y="92" text-anchor="middle" font-family="system-ui, sans-serif" font-size="11" font-weight="600" fill="#93C5FD">HIỆU QUẢ MỤC TIÊU</text><text x="381" y="128" text-anchor="middle" font-family="system-ui, sans-serif" font-size="28" font-weight="800" fill="#FFFFFF">x5</text><text x="381" y="152" text-anchor="middle" font-family="system-ui, sans-serif" font-size="11" fill="#DBEAFE">Tốc độ xử lý</text><rect x="242" y="214" width="206" height="86" rx="18" fill="#FFFFFF" stroke="#2563EB" stroke-width="2"/><circle cx="274" cy="257" r="18" fill="#DBEAFE"/><path d="M266 257 L272 263 L284 250" fill="none" stroke="#2563EB" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><text x="304" y="251" font-family="system-ui, sans-serif" font-size="12" font-weight="700" fill="#0F172A">Đồng bộ &amp; Kiểm toán</text><text x="304" y="269" font-family="system-ui, sans-serif" font-size="10" fill="#64748B">Phân quyền RBAC · Audit 100%</text></svg>`;
+}
+
+function normalizePresentationDeck(rawDeck, fallbackDeck) {
+  const stamp = nowPresentationStamp();
+  const allowedLayouts = new Set([
+    // 8 High-Contrast Keynote Layouts (v2 Art Director)
+    'hero_cover',
+    'bento_grid',
+    'big_stat',
+    'visual_split',
+    'comparison_matrix',
+    'journey_flow',
+    'ui_showcase',
+    'roadmap_cta',
+    // Legacy layouts preserved for backward compatibility
+    'cover',
+    'problem_solution',
+    'flow',
+    'features',
+    'chart_roi',
+    'roadmap',
+    'storyboard',
+    'ui_mockup',
+    'decision'
+  ]);
+
+  const rawSlides = Array.isArray(rawDeck?.slides) ? rawDeck.slides : [];
+  const slides = rawSlides
+    .filter((s) => s && typeof s === 'object')
+    .map((s, idx) => {
+      const fbSlide = fallbackDeck.slides[idx] || {};
+      const layout = allowedLayouts.has(String(s.layout || '').trim())
+        ? String(s.layout).trim()
+        : fbSlide.layout || 'hero_cover';
+
+      const base = {
+        id: String(s.id || `s${idx + 1}`).trim(),
+        layout,
+        tag: String(s.tag || fbSlide.tag || `0${idx + 1} · Nội dung`).trim(),
+        title: String(s.title || fbSlide.title || `Slide ${idx + 1}`).trim()
+      };
+
+      const rawScene = String(s.scene || '').trim();
+      if (ALLOWED_SLIDE_SCENES.has(rawScene)) {
+        base.scene = rawScene;
+      } else if (fbSlide.scene && ALLOWED_SLIDE_SCENES.has(fbSlide.scene)) {
+        base.scene = fbSlide.scene;
+      }
+
+      if (s.subtitle !== undefined || fbSlide.subtitle) {
+        base.subtitle = String(s.subtitle ?? fbSlide.subtitle ?? '').trim();
+      }
+      if (s.callout !== undefined || fbSlide.callout) {
+        base.callout = String(s.callout ?? fbSlide.callout ?? '').trim();
+      }
+
+      // Sanitize bespoke AI-authored SVG artwork if present (or fallback SVG for visual layouts)
+      const sanitizedSvg = sanitizeAiSvg(s.svgVisual);
+      if (sanitizedSvg) {
+        base.svgVisual = sanitizedSvg;
+      } else if (
+        (layout === 'hero_cover' || layout === 'visual_split' || layout === 'journey_flow') &&
+        fbSlide.svgVisual
+      ) {
+        const fbSvg = sanitizeAiSvg(fbSlide.svgVisual);
+        if (fbSvg) base.svgVisual = fbSvg;
+      }
+
+      // --- 8 New Keynote Layouts ---
+      if (layout === 'hero_cover') {
+        if (s.kicker !== undefined || fbSlide.kicker) {
+          base.kicker = String(s.kicker ?? fbSlide.kicker ?? '').trim();
+        }
+        const rawMetrics = Array.isArray(s.metrics) && s.metrics.length > 0 ? s.metrics : fbSlide.metrics || [];
+        base.metrics = rawMetrics.slice(0, 4).map((m) => ({
+          label: String(m?.label || 'Chỉ số').trim(),
+          value: String(m?.value || '—').trim(),
+          delta: String(m?.delta || '').trim()
+        }));
+      } else if (layout === 'bento_grid') {
+        const rawHero = s.heroTile && typeof s.heroTile === 'object' ? s.heroTile : fbSlide.heroTile || {};
+        base.heroTile = {
+          badge: String(rawHero.badge || 'Trọng tâm V1').trim(),
+          stat: String(rawHero.stat || '100%').trim(),
+          title: String(rawHero.title || 'Giá trị cốt lõi').trim(),
+          desc: String(rawHero.desc || '').trim()
+        };
+        const rawTiles = Array.isArray(s.tiles) && s.tiles.length > 0 ? s.tiles : fbSlide.tiles || [];
+        base.tiles = rawTiles.slice(0, 4).map((t, i) => ({
+          badge: String(t?.badge || `0${i + 1}`).trim(),
+          title: String(t?.title || `Hạng mục ${i + 1}`).trim(),
+          desc: String(t?.desc || '').trim()
+        }));
+      } else if (layout === 'big_stat') {
+        base.statValue = String(s.statValue || fbSlide.statValue || '85%').trim();
+        base.statLabel = String(s.statLabel || fbSlide.statLabel || 'Cải thiện hiệu suất vận hành').trim();
+        base.statDelta = String(s.statDelta || fbSlide.statDelta || '').trim();
+        const rawChart = Array.isArray(s.chartData) && s.chartData.length > 0 ? s.chartData : fbSlide.chartData || [];
+        base.chartData = rawChart.slice(0, 6).map((c) => ({
+          label: String(c?.label || 'Chỉ số').trim(),
+          before: Number.isFinite(Number(c?.before)) ? Number(c.before) : 10,
+          after: Number.isFinite(Number(c?.after)) ? Number(c.after) : 2,
+          unit: String(c?.unit || '').trim()
+        }));
+        base.bullets =
+          Array.isArray(s.bullets) && s.bullets.length > 0
+            ? s.bullets.map((b) => String(b || '').trim()).filter(Boolean).slice(0, 4)
+            : fbSlide.bullets || [];
+      } else if (layout === 'visual_split') {
+        const side = String(s.visualSide || fbSlide.visualSide || 'left').trim().toLowerCase();
+        base.visualSide = side === 'right' ? 'right' : 'left';
+        base.visualCaption = String(s.visualCaption || fbSlide.visualCaption || '').trim();
+        const rawPoints = Array.isArray(s.points) && s.points.length > 0 ? s.points : fbSlide.points || [];
+        base.points = rawPoints.slice(0, 4).map((pt, i) => ({
+          badge: String(pt?.badge || `0${i + 1}`).trim(),
+          title: String(pt?.title || `Điểm nhấn ${i + 1}`).trim(),
+          desc: String(pt?.desc || '').trim()
+        }));
+      } else if (layout === 'comparison_matrix') {
+        base.leftHeader = String(s.leftHeader || fbSlide.leftHeader || 'Hiện tại (Thủ công)').trim();
+        base.rightHeader = String(s.rightHeader || fbSlide.rightHeader || 'Giải pháp mới (V1.0)').trim();
+        const rawRows = Array.isArray(s.rows) && s.rows.length > 0 ? s.rows : fbSlide.rows || [];
+        base.rows = rawRows.slice(0, 5).map((r, i) => ({
+          dimension: String(r?.dimension || `Tiêu chí ${i + 1}`).trim(),
+          left: String(r?.left || '—').trim(),
+          right: String(r?.right || '—').trim()
+        }));
+        base.verdict = String(s.verdict || fbSlide.verdict || '').trim();
+      } else if (layout === 'journey_flow') {
+        if (s.persona !== undefined || fbSlide.persona) {
+          base.persona = String(s.persona ?? fbSlide.persona ?? '').trim();
+        }
+        const rawSteps = Array.isArray(s.steps) && s.steps.length > 0 ? s.steps : fbSlide.steps || [];
+        base.steps = rawSteps.slice(0, 5).map((st, i) => ({
+          step: String(st?.step || `Bước ${i + 1}`).trim(),
+          actor: String(st?.actor || 'Hệ thống').trim(),
+          title: String(st?.title || `Thao tác ${i + 1}`).trim(),
+          outcome: String(st?.outcome || st?.desc || '').trim()
+        }));
+      } else if (layout === 'ui_showcase') {
+        base.screenTitle = String(s.screenTitle || fbSlide.screenTitle || 'Màn hình thao tác chính').trim();
+        const fbLeft = fbSlide.leftPanel || { heading: 'Khu vực thao tác', items: [] };
+        const fbRight = fbSlide.rightPanel || { heading: 'Kết quả & Đối chiếu', items: [] };
+        base.leftPanel = {
+          heading: String(s.leftPanel?.heading || fbLeft.heading || 'Khu vực thao tác').trim(),
+          items:
+            Array.isArray(s.leftPanel?.items) && s.leftPanel.items.length > 0
+              ? s.leftPanel.items.map((it) => String(it || '').trim()).filter(Boolean).slice(0, 5)
+              : fbLeft.items || []
+        };
+        base.rightPanel = {
+          heading: String(s.rightPanel?.heading || fbRight.heading || 'Kết quả & Đối chiếu').trim(),
+          items:
+            Array.isArray(s.rightPanel?.items) && s.rightPanel.items.length > 0
+              ? s.rightPanel.items.map((it) => String(it || '').trim()).filter(Boolean).slice(0, 5)
+              : fbRight.items || []
+        };
+        const rawAnnotations =
+          Array.isArray(s.annotations) && s.annotations.length > 0 ? s.annotations : fbSlide.annotations || [];
+        base.annotations = rawAnnotations.slice(0, 4).map((an, i) => ({
+          num: Number.isFinite(Number(an?.num)) ? Number(an.num) : i + 1,
+          label: String(an?.label || `Bước ${i + 1}`).trim(),
+          desc: String(an?.desc || '').trim()
+        }));
+      } else if (layout === 'roadmap_cta') {
+        const rawMs = Array.isArray(s.milestones) && s.milestones.length > 0 ? s.milestones : fbSlide.milestones || [];
+        const allowedStatus = new Set(['done', 'doing', 'next']);
+        base.milestones = rawMs.slice(0, 6).map((ms, i) => ({
+          phase: String(ms?.phase || `Giai đoạn ${i + 1}`).trim(),
+          time: String(ms?.time || '').trim(),
+          goal: String(ms?.goal || '').trim(),
+          status: allowedStatus.has(String(ms?.status || '').toLowerCase())
+            ? String(ms.status).toLowerCase()
+            : i === 0
+              ? 'done'
+              : i === 1
+                ? 'doing'
+                : 'next'
+        }));
+        if (Array.isArray(s.inScope) && s.inScope.length > 0) {
+          base.inScope = s.inScope.map((it) => String(it || '').trim()).filter(Boolean).slice(0, 5);
+        } else if (Array.isArray(fbSlide.inScope) && fbSlide.inScope.length > 0) {
+          base.inScope = fbSlide.inScope;
+        }
+        if (Array.isArray(s.outScope) && s.outScope.length > 0) {
+          base.outScope = s.outScope.map((it) => String(it || '').trim()).filter(Boolean).slice(0, 5);
+        } else if (Array.isArray(fbSlide.outScope) && fbSlide.outScope.length > 0) {
+          base.outScope = fbSlide.outScope;
+        }
+        if (Array.isArray(s.risks) && s.risks.length > 0) {
+          base.risks = s.risks.map((r) => String(r || '').trim()).filter(Boolean).slice(0, 4);
+        } else if (Array.isArray(fbSlide.risks) && fbSlide.risks.length > 0) {
+          base.risks = fbSlide.risks;
+        }
+        base.decisionAsk = String(s.decisionAsk || fbSlide.decisionAsk || '').trim();
+      } else if (layout === 'cover') {
+        // --- Legacy Layouts (Backward Compatibility) ---
+        const rawMetrics = Array.isArray(s.metrics) && s.metrics.length > 0 ? s.metrics : fbSlide.metrics || [];
+        base.metrics = rawMetrics.slice(0, 4).map((m) => ({
+          label: String(m?.label || 'Chỉ số').trim(),
+          value: String(m?.value || '—').trim(),
+          delta: String(m?.delta || '').trim()
+        }));
+      } else if (layout === 'problem_solution') {
+        base.problems =
+          Array.isArray(s.problems) && s.problems.length > 0
+            ? s.problems.map((p) => String(p || '').trim()).filter(Boolean).slice(0, 5)
+            : fbSlide.problems || [];
+        base.solutions =
+          Array.isArray(s.solutions) && s.solutions.length > 0
+            ? s.solutions.map((p) => String(p || '').trim()).filter(Boolean).slice(0, 5)
+            : fbSlide.solutions || [];
+      } else if (layout === 'flow') {
+        const rawSteps = Array.isArray(s.flowSteps) && s.flowSteps.length > 0 ? s.flowSteps : fbSlide.flowSteps || [];
+        base.flowSteps = rawSteps.slice(0, 6).map((st, i) => ({
+          step: String(st?.step || `Bước ${i + 1}`).trim(),
+          actor: String(st?.actor || 'Hệ thống').trim(),
+          title: String(st?.title || `Thao tác ${i + 1}`).trim(),
+          desc: String(st?.desc || '').trim()
+        }));
+      } else if (layout === 'features') {
+        const rawFeatures = Array.isArray(s.features) && s.features.length > 0 ? s.features : fbSlide.features || [];
+        base.features = rawFeatures.slice(0, 8).map((f, i) => ({
+          code: String(f?.code || `F-0${i + 1}`).trim(),
+          name: String(f?.name || `Tính năng ${i + 1}`).trim(),
+          ver: String(f?.ver || 'V1.0').trim(),
+          desc: String(f?.desc || '').trim(),
+          ...(f?.uat ? { uat: String(f.uat).trim() } : {})
+        }));
+      } else if (layout === 'chart_roi') {
+        base.chartTitle = String(s.chartTitle || fbSlide.chartTitle || 'So sánh Trước & Sau triển khai').trim();
+        const rawChart = Array.isArray(s.chartData) && s.chartData.length > 0 ? s.chartData : fbSlide.chartData || [];
+        base.chartData = rawChart.slice(0, 6).map((c) => ({
+          label: String(c?.label || 'Chỉ số').trim(),
+          before: Number.isFinite(Number(c?.before)) ? Number(c.before) : 10,
+          after: Number.isFinite(Number(c?.after)) ? Number(c.after) : 2,
+          unit: String(c?.unit || '').trim()
+        }));
+        const rawMetrics = Array.isArray(s.metrics) && s.metrics.length > 0 ? s.metrics : fbSlide.metrics || [];
+        base.metrics = rawMetrics.slice(0, 4).map((m) => ({
+          label: String(m?.label || 'Hiệu quả').trim(),
+          value: String(m?.value || '—').trim(),
+          delta: String(m?.delta || '').trim()
+        }));
+      } else if (layout === 'roadmap') {
+        const rawMs = Array.isArray(s.milestones) && s.milestones.length > 0 ? s.milestones : fbSlide.milestones || [];
+        const allowedStatus = new Set(['done', 'doing', 'next']);
+        base.milestones = rawMs.slice(0, 6).map((ms, i) => ({
+          phase: String(ms?.phase || `Giai đoạn ${i + 1}`).trim(),
+          time: String(ms?.time || '').trim(),
+          goal: String(ms?.goal || '').trim(),
+          status: allowedStatus.has(String(ms?.status || '').toLowerCase())
+            ? String(ms.status).toLowerCase()
+            : i === 0
+              ? 'done'
+              : i === 1
+                ? 'doing'
+                : 'next'
+        }));
+        base.risks =
+          Array.isArray(s.risks) && s.risks.length > 0
+            ? s.risks.map((r) => String(r || '').trim()).filter(Boolean).slice(0, 5)
+            : fbSlide.risks || [];
+        base.nextStep = String(s.nextStep || fbSlide.nextStep || '').trim();
+      } else if (layout === 'storyboard') {
+        base.persona = String(s.persona || fbSlide.persona || 'Chuyên viên phòng ban').trim();
+        const defaultScenes = ['office_overload', 'ai_assistant', 'executive_growth'];
+        const rawFrames = Array.isArray(s.frames) && s.frames.length > 0 ? s.frames : fbSlide.frames || [];
+        base.frames = rawFrames.slice(0, 4).map((fr, i) => {
+          const frScene = String(fr?.scene || '').trim();
+          const fbFrameScene = fbSlide.frames?.[i]?.scene;
+          return {
+            step: String(fr?.step || `${i + 1}. Bước ${i + 1}`).trim(),
+            scene: ALLOWED_SLIDE_SCENES.has(frScene)
+              ? frScene
+              : ALLOWED_SLIDE_SCENES.has(fbFrameScene)
+                ? fbFrameScene
+                : defaultScenes[i % defaultScenes.length],
+            caption: String(fr?.caption || '').trim()
+          };
+        });
+      } else if (layout === 'ui_mockup') {
+        base.screenTitle = String(s.screenTitle || fbSlide.screenTitle || 'Màn hình thao tác chính').trim();
+        const fbLeft = fbSlide.leftPanel || { heading: 'Khu vực thao tác', items: [] };
+        const fbRight = fbSlide.rightPanel || { heading: 'Kết quả & Đối chiếu', items: [] };
+        base.leftPanel = {
+          heading: String(s.leftPanel?.heading || fbLeft.heading || 'Khu vực thao tác').trim(),
+          items:
+            Array.isArray(s.leftPanel?.items) && s.leftPanel.items.length > 0
+              ? s.leftPanel.items.map((it) => String(it || '').trim()).filter(Boolean).slice(0, 5)
+              : fbLeft.items || []
+        };
+        base.rightPanel = {
+          heading: String(s.rightPanel?.heading || fbRight.heading || 'Kết quả & Đối chiếu').trim(),
+          items:
+            Array.isArray(s.rightPanel?.items) && s.rightPanel.items.length > 0
+              ? s.rightPanel.items.map((it) => String(it || '').trim()).filter(Boolean).slice(0, 5)
+              : fbRight.items || []
+        };
+        const rawAnnotations =
+          Array.isArray(s.annotations) && s.annotations.length > 0 ? s.annotations : fbSlide.annotations || [];
+        base.annotations = rawAnnotations.slice(0, 4).map((an, i) => ({
+          num: Number.isFinite(Number(an?.num)) ? Number(an.num) : i + 1,
+          label: String(an?.label || `Bước ${i + 1}`).trim(),
+          desc: String(an?.desc || '').trim()
+        }));
+      } else if (layout === 'decision') {
+        base.inScope =
+          Array.isArray(s.inScope) && s.inScope.length > 0
+            ? s.inScope.map((it) => String(it || '').trim()).filter(Boolean).slice(0, 6)
+            : fbSlide.inScope || [];
+        base.outScope =
+          Array.isArray(s.outScope) && s.outScope.length > 0
+            ? s.outScope.map((it) => String(it || '').trim()).filter(Boolean).slice(0, 6)
+            : fbSlide.outScope || [];
+        base.decisionAsk = String(s.decisionAsk || fbSlide.decisionAsk || '').trim();
+      }
+
+      return base;
+    });
+
+  return {
+    audienceMode: fallbackDeck.audienceMode || 'executive',
+    title: String(rawDeck?.title || fallbackDeck.title).trim(),
+    subtitle: String(rawDeck?.subtitle || fallbackDeck.subtitle).trim(),
+    audience: String(rawDeck?.audience || fallbackDeck.audience).trim(),
+    generatedAt: stamp,
+    summary: String(rawDeck?.summary || fallbackDeck.summary).trim(),
+    slides: slides.length >= 3 ? slides : fallbackDeck.slides
+  };
+}
+
+function buildFallbackPresentationDeck({
+  message,
+  fileText,
+  fileName,
+  audienceMode,
+  project,
+  allProjects
+}) {
+  const mode = resolveAudienceMode(audienceMode, message);
+  const stamp = nowPresentationStamp();
+  const list = Array.isArray(allProjects) ? allProjects : [];
+
+  const modeAudienceLabel =
+    mode === 'partner'
+      ? project
+        ? `${project.dept || 'Phòng ban đối tác'} & Người dùng cuối`
+        : 'Các Phòng ban Đối tác & Người dùng cuối'
+      : mode === 'handover'
+        ? project
+          ? `Hội đồng Nghiệm thu V1 · ${project.dept || 'Phòng ban'} & Công nghệ`
+          : 'Hội đồng Nghiệm thu & Bàn giao V1'
+        : project
+          ? `Ban Giám đốc & Lãnh đạo ${project.dept || 'Phòng ban'}`
+          : 'Ban Giám đốc & Lãnh đạo các Phòng ban';
+
+  if (!project) {
+    const totalTasks = list.reduce((s, p) => s + (p.items || []).length, 0);
+    const doneTasks = list.reduce(
+      (s, p) => s + (p.items || []).filter((t) => t.status === 'done').length,
+      0
+    );
+    const blockedCount = list.reduce(
+      (s, p) => s + (p.items || []).filter((t) => t.status === 'blocked').length,
+      0
+    );
+    const pct = totalTasks ? Math.round((doneTasks / totalTasks) * 100) : 72;
+    const topicHint = String(message || fileName || 'Danh mục chuyển đổi số QLDA').trim().slice(0, 90);
+    const topProject = list[0] || { code: 'PRJ-01', name: 'Số hóa quy trình cốt lõi', dept: 'Phòng ban' };
+
+    const portfolioTiles = (
+      list.length > 0
+        ? list.slice(0, 4)
+        : [{ code: 'PRJ-01', name: 'Số hóa quy trình cốt lõi', version: 'v1.0', status: 'Đang triển khai' }]
+    ).map((p) => ({
+      badge: `${p.code || 'PRJ'} · ${String(p.version || 'V1.0').toUpperCase()}`,
+      title: p.name || 'Dự án QLDA',
+      desc:
+        mode === 'handover'
+          ? `[${p.signedOff ? 'Đã ký V1' : 'Đang UAT'}] ${p.dept || 'Phòng ban'} · ${p.status || 'Đang nghiệm thu'}`
+          : `${p.dept || 'Phòng ban'} · ${p.waiting || p.status || 'Đang triển khai'} (Hạn: ${p.deadline || 'Theo kế hoạch'})`
+    }));
+
+    const sHeroCover = (tag, kicker, subtitleText) => ({
+      id: 's1',
+      layout: 'hero_cover',
+      tag,
+      kicker,
+      title:
+        mode === 'partner'
+          ? `Trải nghiệm nền tảng QLDA cho ${list.length} dự án trọng điểm`
+          : mode === 'handover'
+            ? `Tổng kết Nghiệm thu & Bàn giao V1 (${list.length} dự án)`
+            : `Tăng tốc vận hành toàn danh mục với ${list.length} dự án số hóa`,
+      subtitle: subtitleText,
+      metrics: [
+        { label: 'Dự án trọng điểm', value: `${list.length} dự án`, delta: 'Đang theo dõi' },
+        { label: 'Tiến độ hoàn thành', value: `${pct}%`, delta: `${doneTasks}/${totalTasks} đầu việc` },
+        { label: 'Cần gỡ nghẽn', value: `${blockedCount} task`, delta: blockedCount > 0 ? 'Ưu tiên xử lý' : 'Ổn định' }
+      ],
+      svgVisual: buildFallbackDomainSvg('hero_cover', `Danh mục ${list.length} dự án`, topProject.dept || 'Liên phòng ban'),
+      callout: 'Quản trị xuyên suốt từ Ý tưởng → Đặc tả → Sprint → UAT → Go-Live trên một nền tảng.'
+    });
+
+    const sComparisonMatrix = (id, tag, isHandover = false) => ({
+      id,
+      layout: 'comparison_matrix',
+      tag,
+      title: isHandover
+        ? 'So sánh vận hành Trước & Sau bàn giao V1.0 trên toàn danh mục'
+        : 'Loại bỏ thao tác thủ công rời rạc, chuẩn hóa vận hành tập trung',
+      leftHeader: 'Quy trình cũ (Thủ công)',
+      rightHeader: 'Nền tảng QLDA (V1.0)',
+      rows: [
+        { dimension: 'Dữ liệu & Đối soát', left: 'Phân tán Excel, email, khó truy vết', right: 'Tập trung MySQL 8, 100% Audit Log' },
+        { dimension: 'Cảnh báo SLA', left: 'Hỏi tiến độ thủ công, hay trễ điểm chờ', right: 'Cảnh báo tự động theo từng mốc SLA' },
+        { dimension: 'Kiểm soát phạm vi', left: 'Dễ phình yêu cầu gây trượt Go-Live', right: 'Scope Freeze V1.0 & luồng CR minh bạch' },
+        { dimension: 'Đo lường ROI', left: 'Cảm tính, thiếu số liệu đối chiếu', right: 'Dashboard giờ công & KPI thời gian thực' }
+      ],
+      verdict: 'Chuẩn hóa 100% luồng phối hợp giữa Phòng ban và Công nghệ, rút ngắn chu kỳ bàn giao.',
+      callout: 'Minh bạch trách nhiệm theo từng mốc SLA, kiểm soát chặt rủi ro trượt hạn.'
+    });
+
+    const sBentoGrid = (id, tag, titleText) => ({
+      id,
+      layout: 'bento_grid',
+      tag,
+      title: titleText,
+      heroTile: {
+        badge: mode === 'handover' ? 'KẾT QUẢ UAT V1.0' : 'TRỌNG TÂM DANH MỤC',
+        stat: `${pct}%`,
+        title: `${doneTasks}/${totalTasks} đầu việc đã hoàn tất`,
+        desc:
+          mode === 'handover'
+            ? 'Toàn bộ hạng mục V1.0 đều gắn tiêu chí nghiệm thu AC rõ ràng trước khi ký bàn giao.'
+            : 'Tập trung nguồn lực hoàn tất các dự án sát mốc Go-Live trước khi mở rộng V1.1.'
+      },
+      tiles: portfolioTiles,
+      callout:
+        mode === 'handover'
+          ? 'Tất cả tính năng V1 đều có biên bản kiểm thử UAT và hướng dẫn sử dụng đính kèm.'
+          : 'Ưu tiên gỡ điểm chờ liên phòng ban để đảm bảo tiến độ bàn giao cam kết.'
+    });
+
+    const sBigStat = (id, tag) => ({
+      id,
+      layout: 'big_stat',
+      tag,
+      title: 'Giảm 85% thời gian xử lý thủ công và rút ngắn chu kỳ báo cáo',
+      statValue: '-85%',
+      statLabel: 'Thời gian xử lý & tổng hợp dữ liệu hằng tuần',
+      statDelta: 'Hoàn vốn dự kiến 4–6 tháng sau Go-Live V1',
+      chartData: [
+        { label: 'Xử lý 1 hồ sơ (phút)', before: 45, after: 5, unit: 'phút' },
+        { label: 'Tổng hợp báo cáo/tuần (giờ)', before: 12, after: 1, unit: 'giờ' },
+        { label: 'Tỷ lệ sai sót nhập liệu (%)', before: 14, after: 1, unit: '%' },
+        { label: 'Phản hồi điểm chờ SLA (giờ)', before: 24, after: 4, unit: 'giờ' }
+      ],
+      bullets: [
+        'Tự động hóa đối soát giúp cắt giảm thao tác nhập liệu lặp lại.',
+        'Chuẩn hóa 100% dữ liệu kèm phân quyền RBAC và nhật ký kiểm toán.',
+        'Cảnh báo điểm nghẽn sớm giúp Ban Giám đốc ra quyết định tức thì.'
+      ],
+      callout: 'Hiệu quả tăng rõ rệt ở khâu tự động hóa tổng hợp dữ liệu và cảnh báo SLA sớm.'
+    });
+
+    const sVisualSplit = (id, tag, isPartner = false) => ({
+      id,
+      layout: 'visual_split',
+      tag,
+      title: isPartner
+        ? `Một ngày làm việc mới của chuyên viên ${topProject.dept || 'Phòng ban'}`
+        : 'Kiến trúc vận hành khép kín giúp kiểm soát rủi ro và mở rộng nhanh',
+      visualSide: isPartner ? 'left' : 'right',
+      visualCaption: isPartner
+        ? `Luồng thao tác 3 bước trực quan cho ${topProject.dept || 'Phòng ban'}`
+        : 'Mô hình đồng bộ dữ liệu, kiểm soát SLA và lưu vết Audit tập trung',
+      svgVisual: buildFallbackDomainSvg('visual_split', topProject.name || 'QLDA', topProject.dept || 'Phòng ban'),
+      points: isPartner
+        ? [
+            { badge: 'TRƯỚC ĐÂY', title: '40 phút đối chiếu rời rạc', desc: 'Phải mở nhiều file Excel và gửi email hỏi tiến độ từng khâu.' },
+            { badge: 'THAO TÁC MỚI', title: '1 chạm trên cổng QLDA', desc: 'Cập nhật trạng thái, kiểm tra dữ liệu và hỏi trợ lý AI tiếng Việt.' },
+            { badge: 'KẾT QUẢ NGAY', title: 'Số liệu tức thì, lưu vết đủ', desc: 'Tự động cảnh báo hạn SLA và đồng bộ ngay cho quản lý.' }
+          ]
+        : [
+            { badge: 'CHUẨN HÓA', title: 'Phân luồng Standard & Quick Track', desc: 'Mọi dự án đi qua đúng cổng kiểm soát từ Ý tưởng đến Go-Live.' },
+            { badge: 'AN TOÀN', title: 'Phân quyền RBAC & Audit Log 100%', desc: 'Mọi thao tác phê duyệt đều lưu vết rõ người thực hiện và thời gian.' },
+            { badge: 'MỞ RỘNG', title: 'Sẵn sàng tích hợp V1.1 / V2.0', desc: 'Kiến trúc mô-đun giúp nâng cấp tính năng mà không gián đoạn vận hành.' }
+          ],
+      callout: isPartner
+        ? 'Thao tác trực quan ngay trên trình duyệt, không cần đào tạo phức tạp.'
+        : 'Đảm bảo vận hành ổn định ngay từ ngày đầu Go-Live.'
+    });
+
+    const sUiShowcase = (id, tag) => ({
+      id,
+      layout: 'ui_showcase',
+      tag,
+      title: 'Nhân viên thao tác trọn vẹn chỉ trong 3 bước trên 1 màn hình',
+      screenTitle: `Không gian làm việc · ${topProject.name}`,
+      leftPanel: {
+        heading: 'Danh sách công việc & Bộ lọc SLA',
+        items: ['Lọc nhanh hạng mục chờ duyệt', 'Ô nhập yêu cầu / báo lỗi UAT 1 chạm']
+      },
+      rightPanel: {
+        heading: 'Chi tiết đối chiếu & Nhật ký',
+        items: ['Hiển thị dữ liệu nguồn & trạng thái AC', 'Nút xác nhận duyệt / phản hồi Công nghệ']
+      },
+      annotations: [
+        { num: 1, label: 'Chọn hồ sơ cần xử lý', desc: 'Tự động gom nhóm theo mức ưu tiên' },
+        { num: 2, label: 'Kiểm tra & thao tác', desc: 'Nhập ghi chú hoặc đính kèm tệp đối chiếu' },
+        { num: 3, label: 'Xác nhận hoàn tất', desc: 'Hệ thống tự lưu Audit Log & báo SLA' }
+      ],
+      callout: 'Thiết kế 2 khung song song giúp kiểm chứng dữ liệu tức thì mà không phải chuyển tab.'
+    });
+
+    const sJourneyFlow = (id, tag) => ({
+      id,
+      layout: 'journey_flow',
+      tag,
+      title: 'Quy trình phối hợp 4 bước giữa Phòng ban & Công nghệ',
+      persona: `Đại diện ${topProject.dept || 'Phòng ban'} & Phòng Công nghệ`,
+      steps: [
+        { step: 'Bước 1', actor: 'Phòng ban', title: 'Gửi nhu cầu & dữ liệu mẫu', outcome: 'Chốt bài toán cốt lõi và KPI kỳ vọng.' },
+        { step: 'Bước 2', actor: 'BA & Kiến trúc', title: 'Chốt phạm vi V1.0', outcome: 'Thống nhất chức năng, AC và giao diện mẫu.' },
+        { step: 'Bước 3', actor: 'Phòng Công nghệ', title: 'Phát triển & Demo nhanh', outcome: 'Triển khai theo Sprint và mở môi trường Staging.' },
+        { step: 'Bước 4', actor: 'Hai bên cùng ký', title: 'UAT & Go-Live chính thức', outcome: 'Xác nhận 100% tính năng V1 đạt AC và bàn giao.' }
+      ],
+      callout: 'Mỗi bước có đầu mối rõ ràng để tránh điểm chờ kéo dài.'
+    });
+
+    const sRoadmapCta = (id, tag, isHandover = false) => ({
+      id,
+      layout: 'roadmap_cta',
+      tag,
+      title: isHandover
+        ? 'Đủ điều kiện ký nghiệm thu V1.0 & mở lộ trình V1.1 / V2.0'
+        : 'Lộ trình chạm mốc Go-Live & Đề xuất khóa phạm vi V1.0',
+      milestones: isHandover
+        ? [
+            { phase: 'V1.0 · Go-Live', time: 'Tuần này', goal: 'Ký nghiệm thu V1, đào tạo người dùng & vận hành chính thức', status: 'doing' },
+            { phase: 'V1.1 · Tối ưu', time: 'Tháng +1', goal: 'Tối ưu hiệu năng từ phản hồi thực tế & bổ sung CR ưu tiên', status: 'next' },
+            { phase: 'V2.0 · Mở rộng', time: 'Quý tới', goal: 'Mở rộng tích hợp liên phòng ban & báo cáo phân tích sâu', status: 'next' }
+          ]
+        : [
+            { phase: 'Giai đoạn 1', time: 'Tuần 1–2', goal: 'Chốt phạm vi V1.0 & gỡ các task Blocked', status: 'done' },
+            { phase: 'Giai đoạn 2', time: 'Tuần 3–4', goal: 'Hoàn tất phát triển lõi và chạy UAT trên Staging', status: 'doing' },
+            { phase: 'Giai đoạn 3', time: 'Tuần 5–6', goal: 'Ký nghiệm thu Cổng V1, đào tạo & Go-Live', status: 'next' }
+          ],
+      inScope: isHandover
+        ? [
+            'Hoàn tất toàn bộ tính năng lõi V1.0 theo đúng tiêu chí AC',
+            'Bàn giao tài liệu hướng dẫn nhanh & phân quyền người dùng',
+            'Kích hoạt giám sát SLA và hỗ trợ Hypercare 2 tuần đầu'
+          ]
+        : [
+            'Ưu tiên hoàn tất các tính năng lõi V1.0 của danh mục hiện tại',
+            'Gỡ toàn bộ task Blocked và lỗi UAT nghiêm trọng',
+            'Thiết lập mốc nghiệm thu rõ ràng cùng đại diện từng phòng ban'
+          ],
+      outScope: isHandover
+        ? ['Cải tiến giao diện phụ (chuyển backlog V1.1)', 'Tích hợp hệ thống ngoài chưa nằm trong BRD V1.0']
+        : ['Báo cáo nâng cao ngoài BRD gốc (chuyển sang V1.1)', 'Tích hợp bên thứ ba chưa sẵn sàng API'],
+      risks: [
+        'Yêu cầu phát sinh ngoài V1.0 cần lập CR sang V1.1 để giữ mốc Go-Live.',
+        'Đảm bảo đại diện phòng ban bố trí lịch UAT đúng hạn.'
+      ],
+      decisionAsk: isHandover
+        ? 'Đề xuất Hội đồng duyệt ký biên bản nghiệm thu V1.0 và cho phép Go-Live chính thức.'
+        : 'Đề xuất Ban Giám đốc duyệt khóa phạm vi V1.0 và phân bổ 3 ngày UAT cho các Phòng ban.',
+      callout: isHandover
+        ? 'Mọi tính năng phát sinh sau ký duyệt sẽ được ghi nhận minh bạch vào lộ trình V1.1.'
+        : 'Giữ kỷ luật Scope Freeze giúp đảm bảo đúng ngày Go-Live đã cam kết.'
+    });
+
+    const slidesByMode = {
+      executive: [
+        sHeroCover('01 · Tổng quan', 'BAN GIÁM ĐỐC · EXECUTIVE DECK', `Bám sát mục tiêu số hóa liên phòng ban — ${topicHint}`),
+        sComparisonMatrix('s2', '02 · Bài toán & Giải pháp', false),
+        sBentoGrid('s3', '03 · Danh mục trọng điểm', 'Các dự án ưu tiên đang triển khai đồng bộ'),
+        sBigStat('s4', '04 · Hiệu quả & ROI'),
+        sVisualSplit('s5', '05 · Kiến trúc & Giá trị vận hành', false),
+        sRoadmapCta('s6', '06 · Lộ trình & Đề xuất duyệt', false)
+      ],
+      partner: [
+        sHeroCover('01 · Giới thiệu giải pháp', 'PHÒNG BAN ĐỐI TÁC · USER DECK', `Đồng hành cùng các Phòng ban — ${topicHint}`),
+        sVisualSplit('s2', '02 · Kịch bản sử dụng hằng ngày', true),
+        sUiShowcase('s3', '03 · Giao diện mẫu thực tế'),
+        sJourneyFlow('s4', '04 · Quy trình phối hợp'),
+        sBentoGrid('s5', '05 · Tính năng chính', 'Những tính năng phục vụ trực tiếp công việc hằng ngày'),
+        sRoadmapCta('s6', '06 · Lịch triển khai & Đào tạo', false)
+      ],
+      handover: [
+        sHeroCover('01 · Tổng kết V1.0', 'NGHIỆM THU & BÀN GIAO V1', `Báo cáo nghiệm thu & bàn giao V1 — ${topicHint}`),
+        sBentoGrid('s2', '02 · Kết quả nghiệm thu UAT', 'Trạng thái hoàn thành các hạng mục V1.0'),
+        sUiShowcase('s3', '03 · Hướng dẫn thao tác thực tế'),
+        sBigStat('s4', '04 · Hiệu quả đạt được'),
+        sComparisonMatrix('s5', '05 · Trước & Sau Go-Live V1', true),
+        sRoadmapCta('s6', '06 · Lộ trình V1.1 & Ký nghiệm thu', true)
+      ]
+    };
+
+    const modeSummaryMap = {
+      executive: `Đã tạo bộ slide 6 trang (chế độ Ban Giám đốc) cho toàn danh mục ${list.length} dự án QLDA với 6 bố cục Keynote đa dạng kèm minh họa SVG.`,
+      partner: `Đã tạo bộ slide 6 trang (chế độ Phòng ban Đối tác) cho danh mục ${list.length} dự án: Giới thiệu, Kịch bản trực quan, Giao diện 3 bước, Quy trình phối hợp, Tính năng chính và Lịch UAT.`,
+      handover: `Đã tạo bộ slide 6 trang (chế độ Nghiệm thu & Bàn giao V1) cho danh mục ${list.length} dự án: Tổng kết V1, Kết quả UAT, Hướng dẫn thao tác, Hiệu quả đạt được, So sánh Trước/Sau và Đề xuất ký nghiệm thu.`
+    };
+
+    return {
+      audienceMode: mode,
+      title: `Báo cáo Trình bày Danh mục QLDA (${list.length} dự án)`,
+      subtitle: `Tổng hợp hiện trạng triển khai, hiệu quả ROI và lộ trình Go-Live — ${topicHint}`,
+      audience: modeAudienceLabel,
+      generatedAt: stamp,
+      summary: modeSummaryMap[mode],
+      slides: slidesByMode[mode]
+    };
+  }
+
+  // Single-project fallback tailored by audienceMode
+  const scope = Array.isArray(project.scope) ? project.scope : [];
+  const items = Array.isArray(project.items) ? project.items : [];
+  const uat = Array.isArray(project.uat) ? project.uat : [];
+  const crs = Array.isArray(project.crs) ? project.crs : [];
+  const idea = project.idea || {};
+  const why = project.why || {};
+  const swimlane = project.swimlane || {};
+  const wf = project.wireframe || {};
+
+  const doneCount = items.filter((t) => t.status === 'done').length;
+  const blockedTasks = items.filter((t) => t.status === 'blocked');
+  const criticalUat = uat.filter((u) =>
+    `${u.label || ''} ${u.desc || ''}`.toLowerCase().includes('nghiêm trọng')
+  );
+  const pendingCrs = crs.filter((c) => c.pending);
+  const pct = items.length ? Math.round((doneCount / items.length) * 100) : 0;
+  const healthScore = computeHealthScore(project);
+  const roiMonths = project.template === 'quick' ? '2–3 tháng' : '4–6 tháng';
+
+  const v1Features = scope.filter((f) => {
+    const v = String(f?.ver || 'v1.0').trim().toLowerCase();
+    return v === 'v1' || v === 'v1.0';
+  });
+  const laterFeatures = scope.filter((f) => {
+    const v = String(f?.ver || 'v1.0').trim().toLowerCase();
+    return v !== 'v1' && v !== 'v1.0';
+  });
+  const passedUatCount = v1Features.filter((f) => {
+    const u = String(f?.uat || '').trim().toLowerCase();
+    return (u.includes('đạt') && !u.includes('chưa đạt') && !u.includes('không đạt')) || u === 'pass' || u === 'passed';
+  }).length;
+
+  const userSteps = Array.isArray(swimlane.user) ? swimlane.user : [];
+  const sysSteps = Array.isArray(swimlane.sys) ? swimlane.sys : [];
+  const techSteps = Array.isArray(swimlane.tech) ? swimlane.tech : [];
+
+  const journeySteps = [];
+  if (userSteps[0]) {
+    journeySteps.push({
+      step: 'Bước 1',
+      actor: project.dept || 'Phòng ban',
+      title: 'Khởi tạo & Nhập liệu',
+      outcome: String(userSteps[0]).replace(/^\d+\.\s*/, '').trim()
+    });
+  }
+  if (sysSteps[0]) {
+    journeySteps.push({
+      step: 'Bước 2',
+      actor: 'Hệ thống lõi',
+      title: 'Xử lý & Kiểm tra tự động',
+      outcome: String(sysSteps[0]).replace(/^\d+\.\s*/, '').trim()
+    });
+  }
+  if (userSteps[1]) {
+    journeySteps.push({
+      step: 'Bước 3',
+      actor: project.deptLead || project.dept || 'Phòng ban',
+      title: 'Đối soát & Phê duyệt',
+      outcome: String(userSteps[1]).replace(/^\d+\.\s*/, '').trim()
+    });
+  }
+  if (sysSteps[1] || techSteps[0]) {
+    journeySteps.push({
+      step: 'Bước 4',
+      actor: 'Hệ thống & Audit',
+      title: 'Lưu trữ, Báo cáo & Cảnh báo',
+      outcome: String(sysSteps[1] || techSteps[0]).replace(/^\d+\.\s*/, '').trim()
+    });
+  }
+  if (journeySteps.length < 3) {
+    journeySteps.push(
+      { step: 'Bước 1', actor: project.dept || 'Phòng ban', title: 'Tiếp nhận dữ liệu đầu vào', outcome: `Cung cấp thông tin nghiệp vụ chuẩn hóa cho ${project.name}.` },
+      { step: 'Bước 2', actor: 'Hệ thống', title: 'Xử lý nghiệp vụ tự động', outcome: 'Kiểm tra hợp lệ, tính toán và đồng bộ dữ liệu tập trung.' },
+      { step: 'Bước 3', actor: project.deptLead || 'Quản lý', title: 'Phê duyệt & Giám sát', outcome: 'Theo dõi trạng thái theo thời gian thực và ký xác nhận trên hệ thống.' },
+      { step: 'Bước 4', actor: 'Báo cáo SLA', title: 'Xuất báo cáo & Lưu vết', outcome: 'Tổng hợp KPI tự động và ghi nhận đầy đủ nhật ký kiểm toán.' }
+    );
+  }
+
+  const featureTiles =
+    scope.length > 0
+      ? scope.slice(0, 4).map((f) => ({
+          badge: `${f.id || 'F-01'} · ${String(f.ver || 'V1.0').toUpperCase()}`,
+          title: f.name || 'Tính năng cốt lõi',
+          desc:
+            mode === 'handover'
+              ? `[UAT: ${f.uat || 'Chưa UAT'}] ${String(f.ac || 'Kiểm thử theo AC trên Staging').slice(0, 95)}`
+              : String(f.ac || `Trạng thái UAT: ${f.uat || 'Chưa UAT'}`).slice(0, 100)
+        }))
+      : [
+          {
+            badge: 'F-01 · V1.0',
+            title: `Nghiệp vụ cốt lõi ${project.name}`,
+            desc: `Chuẩn hóa luồng xử lý chính cho ${project.dept || 'phòng ban'} kèm phân quyền RBAC.`
+          },
+          {
+            badge: 'F-02 · V1.0',
+            title: 'Đối soát & Cảnh báo SLA',
+            desc: 'Tự động kiểm tra dữ liệu và gửi cảnh báo sớm trước hạn xử lý.'
+          },
+          {
+            badge: 'F-03 · V1.0',
+            title: 'Báo cáo & Audit Log 100%',
+            desc: 'Lưu vết toàn bộ lịch sử phê duyệt và xuất báo cáo 1 chạm.'
+          }
+        ];
+
+  const risks = [];
+  if (blockedTasks.length > 0) {
+    risks.push(`Đang có ${blockedTasks.length} đầu việc bị chặn (${blockedTasks.map((t) => t.id).join(', ')}) cần gỡ nghẽn ngay.`);
+  }
+  if (criticalUat.length > 0) {
+    risks.push(`Còn ${criticalUat.length} lỗi UAT nghiêm trọng đang khóa Cổng ký nghiệm thu V1.`);
+  }
+  if (pendingCrs.length > 0) {
+    risks.push(`Có ${pendingCrs.length} Change Request chờ duyệt — cần giữ kỷ luật Scope Freeze V1.0.`);
+  }
+  if (risks.length === 0) {
+    risks.push(
+      'Kiểm soát chặt yêu cầu phát sinh ngoài Scope Freeze V1.0 bằng quy trình Change Request (V1.1/V2).',
+      `Đảm bảo ${project.deptLead || project.dept} tham gia nghiệm thu UAT đúng lịch trước hạn ${project.deadline}.`
+    );
+  }
+
+  const inScopeItems =
+    v1Features.length > 0
+      ? v1Features.slice(0, 4).map((f) => `${f.id}: ${f.name}${mode === 'handover' ? ` (${f.uat || 'Chưa UAT'})` : ''}`)
+      : [`Hoàn tất nghiệp vụ cốt lõi V1.0 cho ${project.name}`, 'Đáp ứng đầy đủ phân quyền RBAC và Audit Log'];
+
+  const outScopeItems = [
+    ...laterFeatures.slice(0, 2).map((f) => `${f.id} (${String(f.ver || 'V1.1').toUpperCase()}): ${f.name}`),
+    ...pendingCrs.slice(0, 2).map((c) => `${c.id} → ${c.target || 'V1.1'}: ${String(c.desc || '').slice(0, 75)}`)
+  ];
+  if (outScopeItems.length === 0) {
+    outScopeItems.push(
+      'Các yêu cầu mở rộng ngoài BRD V1.0 (ghi nhận vào backlog V1.1)',
+      'Tích hợp hệ thống ngoài chưa có trong cam kết mốc Go-Live hiện tại'
+    );
+  }
+
+  const personaName = project.deptLead || `Đại diện ${project.dept || 'Phòng ban'}`;
+  const firstStepText = journeySteps[0]?.outcome || `Mở ${project.name} và nhập dữ liệu nghiệp vụ chuẩn hóa.`;
+  const secondStepText = journeySteps[1]?.outcome || 'Hệ thống tự động kiểm tra, đối chiếu và gợi ý kết quả tức thì.';
+  const thirdStepText = journeySteps[2]?.outcome || 'Xác nhận hoàn tất trên 1 màn hình, tự lưu nhật ký kiểm toán.';
+
+  const sHeroCover = (tag, kicker) => ({
+    id: 's1',
+    layout: 'hero_cover',
+    tag,
+    kicker,
+    title:
+      mode === 'partner'
+        ? `${project.code}: Trải nghiệm làm việc mới cho ${project.dept || 'Phòng ban'}`
+        : mode === 'handover'
+          ? `${project.code}: Tổng kết Nghiệm thu & Bàn giao V1`
+          : `${project.code}: ${project.name}`,
+    subtitle:
+      why.goal ||
+      `Giải pháp số hóa trọng điểm cho ${project.dept} — Chủ trì kỹ thuật: ${project.techLead || 'Phòng Công nghệ'}.`,
+    metrics:
+      mode === 'handover'
+        ? [
+            { label: 'Tính năng V1 đạt UAT', value: `${passedUatCount}/${v1Features.length || scope.length || 1}`, delta: project.signedOff ? 'Đã ký V1' : 'Sẵn sàng ký' },
+            { label: 'Tiến độ đầu việc', value: `${pct}%`, delta: `${doneCount}/${items.length} task` },
+            { label: 'Lỗi UAT nghiêm trọng', value: `${criticalUat.length}`, delta: criticalUat.length === 0 ? 'Đạt chuẩn mở cổng' : 'Cần đóng ngay' }
+          ]
+        : [
+            { label: 'Tiến độ thực hiện', value: `${pct}%`, delta: `${doneCount}/${items.length} đầu việc` },
+            { label: 'Điểm sức khỏe SLA', value: `${healthScore}/100`, delta: healthScore >= 80 ? 'Tốt' : 'Cần theo dõi' },
+            { label: 'Mốc Go-Live', value: project.deadline || 'Theo kế hoạch', delta: project.version || 'v1.0' }
+          ],
+    svgVisual: buildFallbackDomainSvg('hero_cover', project.name || project.code, project.dept || 'Phòng ban'),
+    callout: `Điểm chờ hiện tại: ${project.waiting || project.status || 'Đang triển khai đúng lộ trình'}.`
+  });
+
+  const sComparisonMatrix = (id, tag, isHandover = false) => ({
+    id,
+    layout: 'comparison_matrix',
+    tag,
+    title: isHandover
+      ? `Chuyển đổi rõ rệt tại ${project.dept || 'Phòng ban'} sau khi bàn giao ${project.code}`
+      : `Giải quyết triệt để điểm nghẽn vận hành tại ${project.dept || 'Phòng ban'}`,
+    leftHeader: 'Quy trình hiện tại',
+    rightHeader: `Giải pháp ${project.code} (V1.0)`,
+    rows: [
+      {
+        dimension: 'Thao tác lõi',
+        left: String(why.problem || 'Xử lý thủ công nhiều bước, tốn thời gian đối soát').slice(0, 72),
+        right: String(why.solution || `Tự động hóa trên nền tảng ${project.name}`).slice(0, 72)
+      },
+      {
+        dimension: 'Độ chính xác',
+        left: 'Dễ sai sót nhập liệu, khó truy vết lịch sử',
+        right: 'Kiểm tra tự động, lưu Audit Log 100%'
+      },
+      {
+        dimension: 'Kiểm soát SLA',
+        left: 'Phản hồi chậm, phụ thuộc email rời rạc',
+        right: 'Cảnh báo sớm theo thời gian thực'
+      },
+      {
+        dimension: 'Phân quyền & Bảo mật',
+        left: 'Chia sẻ file thủ công, khó kiểm soát quyền xem',
+        right: 'Phân quyền RBAC chặt chẽ theo vai trò'
+      }
+    ],
+    verdict: why.goal || `Tối ưu quy trình cốt lõi cho ${project.dept || 'Phòng ban'} với kiến trúc ${project.archStack || 'React · Node.js · MySQL 8'}.`,
+    callout: `Kiến trúc triển khai: ${project.archStack || 'React 19 · Node.js 26 · MySQL 8'}.`
+  });
+
+  const sBentoGrid = (id, tag, titleText) => ({
+    id,
+    layout: 'bento_grid',
+    tag,
+    title: titleText,
+    heroTile:
+      mode === 'handover'
+        ? {
+            badge: 'KẾT QUẢ NGHIỆM THU UAT',
+            stat: `${passedUatCount}/${v1Features.length || scope.length || 1}`,
+            title: 'Tính năng V1.0 đã đạt chuẩn AC',
+            desc: `Ghi nhận ${criticalUat.length} lỗi nghiêm trọng — ${criticalUat.length === 0 ? 'Đủ điều kiện mở Cổng ký V1.' : 'Cần đóng dứt điểm trước khi ký.'}`
+          }
+        : {
+            badge: `PHẠM VI ${String(project.version || 'V1.0').toUpperCase()}`,
+            stat: `${scope.length || featureTiles.length} tính năng`,
+            title: `Tập trung 100% cho ${project.dept || 'Phòng ban'}`,
+            desc: 'Mỗi tính năng gắn tiêu chí nghiệm thu AC cụ thể, đảm bảo đúng mốc Go-Live.'
+          },
+    tiles: featureTiles,
+    callout:
+      mode === 'handover'
+        ? `Kết quả UAT hiện tại: ${passedUatCount}/${v1Features.length || scope.length || 1} tính năng V1 đạt chuẩn (${criticalUat.length} lỗi nghiêm trọng).`
+        : 'Mọi tính năng V1.0 đều gắn tiêu chí nghiệm thu AC và kiểm thử UAT trước khi bàn giao.'
+  });
+
+  const sBigStat = (id, tag) => ({
+    id,
+    layout: 'big_stat',
+    tag,
+    title: `Tác động đo lường: Giảm 85% thời gian xử lý & hoàn vốn trong ${roiMonths}`,
+    statValue: '-85%',
+    statLabel: `Thời gian thao tác thủ công tại ${project.dept || 'Phòng ban'}`,
+    statDelta: `Hoàn vốn dự kiến ${roiMonths} (${project.template === 'quick' ? 'Quick Track' : 'Standard Track'})`,
+    chartData: [
+      { label: 'Xử lý 1 nghiệp vụ (phút)', before: 40, after: 4, unit: 'phút' },
+      { label: 'Đối soát mỗi tuần (giờ)', before: 10, after: 1, unit: 'giờ' },
+      { label: 'Tỷ lệ sai sót (%)', before: 15, after: 1, unit: '%' },
+      { label: 'Độ trễ báo cáo (giờ)', before: 24, after: 1, unit: 'giờ' }
+    ],
+    bullets: [
+      `Giảm mạnh thời gian xử lý hồ sơ cho ${project.dept || 'Phòng ban'}.`,
+      `Chuẩn hóa dữ liệu tập trung trên ${project.archStack || 'MySQL 8'} kèm Audit Log.`,
+      `Phạm vi V1.0 tinh gọn (${scope.length || 3} tính năng lõi) giúp hoàn vốn nhanh.`
+    ],
+    callout: why.goal || `Chuẩn hóa 100% dữ liệu vận hành tại ${project.dept} và sẵn sàng mở rộng V1.1/V2.`
+  });
+
+  const sVisualSplit = (id, tag, isPartner = false) => ({
+    id,
+    layout: 'visual_split',
+    tag,
+    title: isPartner
+      ? `Một ngày làm việc mới của ${personaName} (${project.dept || 'Phòng ban'})`
+      : `Cơ chế vận hành & Giá trị lõi của ${project.name}`,
+    visualSide: isPartner ? 'left' : 'right',
+    visualCaption: isPartner
+      ? `Chuyển đổi trải nghiệm hằng ngày cho ${project.dept || 'Phòng ban'}`
+      : `Kiến trúc xử lý dữ liệu & bảo mật của ${project.code}`,
+    svgVisual: buildFallbackDomainSvg('visual_split', project.name || project.code, project.dept || 'Phòng ban'),
+    points: isPartner
+      ? [
+          {
+            badge: '1 · TRƯỚC ĐÂY',
+            title: 'Mất 30–45 phút xử lý thủ công',
+            desc: String(why.problem || `Thao tác rời rạc tại ${project.dept || 'phòng ban'}, khó đối chiếu sai sót.`).slice(0, 95)
+          },
+          {
+            badge: '2 · THAO TÁC MỚI',
+            title: 'Xử lý gọn trên 1 màn hình',
+            desc: firstStepText.slice(0, 95)
+          },
+          {
+            badge: '3 · KẾT QUẢ NGAY',
+            title: 'Hoàn tất trong vài giây',
+            desc: String(why.goal || 'Giảm 85% thao tác thủ công và tự động lưu vết đầy đủ.').slice(0, 95)
+          }
+        ]
+      : [
+          {
+            badge: 'KHỐI LÕI',
+            title: idea.activeBlocks?.[0] || 'Tự động hóa quy trình nghiệp vụ',
+            desc: secondStepText.slice(0, 95)
+          },
+          {
+            badge: 'KIỂM SOÁT',
+            title: 'Phân quyền RBAC & Audit Log',
+            desc: 'Mọi thao tác phê duyệt đều lưu vết người dùng và thời gian thực.'
+          },
+          {
+            badge: 'MỞ RỘNG',
+            title: 'Sẵn sàng cho V1.1 & V2.0',
+            desc: `Xây dựng trên ${project.archStack || 'React · Node.js · MySQL 8'}, dễ nâng cấp theo CR.`
+          }
+        ],
+    callout: isPartner
+      ? 'Thiết kế bám sát thao tác thực tế hằng ngày, giảm tối đa số bước nhập liệu.'
+      : `Đảm bảo vận hành ổn định, bảo mật dữ liệu cho ${project.dept || 'Phòng ban'}.`
+  });
+
+  const sUiShowcase = (id, tag) => ({
+    id,
+    layout: 'ui_showcase',
+    tag,
+    title: 'Nhân viên thao tác trọn vẹn chỉ trong 3 bước trên 1 màn hình',
+    screenTitle: wf.title || `Màn hình chính · ${project.name}`,
+    leftPanel: {
+      heading: wf.leftTitle || 'Khu vực nhập liệu & tìm kiếm',
+      items: [
+        String(wf.leftBody || `Nhập / lọc hồ sơ của ${project.dept || 'phòng ban'} theo trạng thái`).slice(0, 95),
+        `Danh sách ${v1Features[0]?.name || 'nghiệp vụ ưu tiên'} & cảnh báo SLA`
+      ]
+    },
+    rightPanel: {
+      heading: wf.rightTitle || 'Kết quả xử lý & Đối chiếu',
+      items: [
+        String(wf.rightBody || 'Hiển thị chi tiết bản ghi, trích dẫn nguồn & trạng thái duyệt').slice(0, 95),
+        'Nút xác nhận hoàn tất / báo lỗi trực tiếp cho Phòng Công nghệ'
+      ]
+    },
+    annotations: [
+      { num: 1, label: 'Đưa dữ liệu vào', desc: firstStepText.slice(0, 70) },
+      { num: 2, label: 'Hệ thống tự xử lý', desc: secondStepText.slice(0, 70) },
+      { num: 3, label: 'Kiểm chứng & Xác nhận', desc: thirdStepText.slice(0, 70) }
+    ],
+    callout: project.uiApproved
+      ? 'Giao diện Wireframe đã được Phòng ban phê duyệt làm chuẩn triển khai V1.0.'
+      : 'Giao diện mẫu đề xuất — sẵn sàng tinh chỉnh nhanh theo góp ý người dùng trước UAT.'
+  });
+
+  const sJourneyFlow = (id, tag) => ({
+    id,
+    layout: 'journey_flow',
+    tag,
+    title: `Luồng vận hành 4 bước của ${project.name}`,
+    persona: `${personaName} & ${project.techLead || 'Phòng Công nghệ'}`,
+    steps: journeySteps.slice(0, 4),
+    callout: project.swimlaneApproved
+      ? 'Swimlane luồng vận hành đã được các bên phê duyệt.'
+      : 'Luồng vận hành đề xuất — sẵn sàng rà soát và chốt cùng đại diện phòng ban.'
+  });
+
+  const sRoadmapCta = (id, tag, isHandover = false) => ({
+    id,
+    layout: 'roadmap_cta',
+    tag,
+    title: isHandover
+      ? `Đề xuất ký nghiệm thu V1.0 cho ${project.code} & lộ trình V1.1`
+      : `Lộ trình chạm mốc ${project.deadline || 'Go-Live'} & Khóa phạm vi V1.0`,
+    milestones: isHandover
+      ? [
+          {
+            phase: 'V1.0 · Go-Live',
+            time: project.deadline || 'Tuần này',
+            goal: `Ký nghiệm thu V1, đào tạo ${project.dept || 'Phòng ban'} và vận hành chính thức`,
+            status: project.signedOff ? 'done' : 'doing'
+          },
+          {
+            phase: 'V1.1 · Tối ưu',
+            time: 'Sau Go-Live 30 ngày',
+            goal: `Xử lý ${pendingCrs.length || 2} đề xuất cải tiến & tinh chỉnh theo dữ liệu thực tế`,
+            status: 'next'
+          },
+          {
+            phase: 'V2.0 · Mở rộng',
+            time: 'Quý tiếp theo',
+            goal: 'Mở rộng tích hợp liên phòng ban và tự động hóa báo cáo nâng cao',
+            status: 'next'
+          }
+        ]
+      : [
+          {
+            phase: 'Giai đoạn 1',
+            time: 'Khởi tạo & Chốt phạm vi',
+            goal: `Chốt ý tưởng (${idea.version || 'v1.0'}), Wireframe & Swimlane cùng ${personaName}`,
+            status: idea.approved || project.uiApproved ? 'done' : 'doing'
+          },
+          {
+            phase: 'Giai đoạn 2',
+            time: 'Phát triển Sprint & Tích hợp',
+            goal: `Hoàn tất ${items.length || 1} đầu việc kỹ thuật (hiện đạt ${pct}%) do ${project.techLead || 'Tech Lead'} phụ trách`,
+            status: pct >= 100 ? 'done' : 'doing'
+          },
+          {
+            phase: 'Giai đoạn 3',
+            time: `Trước ${project.deadline || 'Go-Live'}`,
+            goal: 'Hoàn tất UAT 100% tính năng V1.0, mở Cổng ký nghiệm thu và Go-Live',
+            status: project.signedOff ? 'done' : 'next'
+          }
+        ],
+    inScope: inScopeItems,
+    outScope: outScopeItems,
+    risks,
+    decisionAsk: isHandover
+      ? criticalUat.length > 0
+        ? `Đề xuất đóng dứt điểm ${criticalUat.length} lỗi UAT nghiêm trọng trong 48h để ${personaName} ký biên bản nghiệm thu V1.0.`
+        : `Đề xuất ${personaName} và Ban Quản lý duyệt ký biên bản nghiệm thu V1.0 để triển khai Go-Live ngay.`
+      : `Đề xuất Ban Giám đốc duyệt chốt phạm vi V1.0 và phân bổ 3 ngày UAT cho ${project.dept || 'Phòng ban'}.`,
+    callout: isHandover
+      ? 'Toàn bộ tài liệu hướng dẫn nhanh & phân quyền tài khoản đã sẵn sàng bàn giao.'
+      : 'Bảo vệ mốc Go-Live bằng kỷ luật Scope Freeze V1.0 và luồng Change Request minh bạch.'
+  });
+
+  const extraContextNote = fileName
+    ? ` (tích hợp dữ liệu từ tệp ${fileName})`
+    : fileText
+      ? ' (tích hợp dữ liệu tài liệu đính kèm)'
+      : '';
+
+  const slidesByMode = {
+    executive: [
+      sHeroCover('01 · Tổng quan', `${project.code} · EXECUTIVE KEYNOTE`),
+      sComparisonMatrix('s2', '02 · Bài toán & Giải pháp', false),
+      sBentoGrid('s3', `03 · Phạm vi ${String(project.version || 'V1.0').toUpperCase()}`, `Các khối giá trị cốt lõi bàn giao (${scope.length || featureTiles.length} hạng mục)`),
+      sBigStat('s4', '04 · Hiệu quả & ROI'),
+      sVisualSplit('s5', '05 · Kiến trúc & Giá trị vận hành', false),
+      sRoadmapCta('s6', '06 · Lộ trình & Đề xuất duyệt', false)
+    ],
+    partner: [
+      sHeroCover('01 · Giới thiệu giải pháp', `${project.code} · DÀNH CHO ${String(project.dept || 'PHÒNG BAN').toUpperCase()}`),
+      sVisualSplit('s2', '02 · Kịch bản sử dụng hằng ngày', true),
+      sUiShowcase('s3', '03 · Giao diện mẫu thực tế'),
+      sJourneyFlow('s4', '04 · Luồng vận hành phối hợp'),
+      sBentoGrid('s5', '05 · Tính năng hỗ trợ hằng ngày', `Các chức năng phục vụ trực tiếp ${project.dept || 'Phòng ban'}`),
+      sRoadmapCta('s6', '06 · Lịch phối hợp UAT & Go-Live', false)
+    ],
+    handover: [
+      sHeroCover('01 · Tổng kết bàn giao V1', `${project.code} · NGHIỆM THU V1.0`),
+      sBentoGrid('s2', '02 · Kết quả nghiệm thu UAT', `Trạng thái kiểm thử ${scope.length || 1} tính năng V1.0`),
+      sUiShowcase('s3', '03 · Hướng dẫn thao tác nhanh'),
+      sBigStat('s4', '04 · Hiệu quả vận hành đạt được'),
+      sComparisonMatrix('s5', '05 · Trước & Sau Go-Live V1', true),
+      sRoadmapCta('s6', '06 · Lộ trình V1.1 & Đề xuất ký duyệt', true)
+    ]
+  };
+
+  const modeSummaryMap = {
+    executive: `Đã tạo bộ slide 6 trang (chế độ Ban Giám đốc) cho ${project.code} (${project.name}): Hero Cover, Ma trận So sánh, Bento Grid V1, Big Stat ROI (${roiMonths}), Visual Split và Lộ trình chốt phạm vi.`,
+    partner: `Đã tạo bộ slide 6 trang (chế độ Phòng ban Đối tác) cho ${project.code} (${project.name}): Giới thiệu, Kịch bản trực quan của ${personaName}, Giao diện 3 bước, Luồng vận hành, Bento tính năng và Lịch UAT.`,
+    handover: `Đã tạo bộ slide 6 trang (chế độ Nghiệm thu & Bàn giao V1) cho ${project.code} (${project.name}): Tổng kết V1, Kết quả UAT (${passedUatCount}/${v1Features.length || scope.length || 1} đạt), Hướng dẫn nhanh, Hiệu quả đạt được, So sánh Trước/Sau và Đề xuất ký nghiệm thu.`
+  };
+
+  return {
+    audienceMode: mode,
+    title: `${project.code} · ${project.name}`,
+    subtitle: `${why.goal || `Tối ưu quy trình và số hóa vận hành cho ${project.dept}`}${extraContextNote}`,
+    audience: modeAudienceLabel,
+    generatedAt: stamp,
+    summary: modeSummaryMap[mode],
+    slides: slidesByMode[mode]
+  };
+}
+
+function buildPresentationBlueprintPrompt(audienceMode) {
+  const layoutCatalog = `DANH MỤC 8 LAYOUT KEYNOTE ĐỘ TƯƠNG PHẢN CAO (Mỗi slide chọn đúng schema):
+1. "hero_cover": { "id", "layout": "hero_cover", "tag", "kicker", "title", "subtitle", "metrics": [{ "label", "value", "delta" }] (3 thẻ), "svgVisual": "<svg viewBox='0 0 480 340' xmlns='http://www.w3.org/2000/svg'>...</svg>", "callout" }
+2. "bento_grid": { "id", "layout": "bento_grid", "tag", "title", "heroTile": { "badge", "stat", "title", "desc" }, "tiles": [{ "badge", "title", "desc" }] (3-4 thẻ), "callout" }
+3. "big_stat": { "id", "layout": "big_stat", "tag", "title", "statValue", "statLabel", "statDelta", "chartData": [{ "label", "before": 40, "after": 4, "unit": "phút" }] (3-4 chỉ số, before/after là number > 0), "bullets": ["..."] (2-3 ý ngắn), "callout" }
+4. "visual_split": { "id", "layout": "visual_split", "tag", "title", "visualSide": "left"|"right", "visualCaption", "svgVisual": "<svg viewBox='0 0 480 340' xmlns='http://www.w3.org/2000/svg'>...</svg>", "points": [{ "badge", "title", "desc" }] (3 điểm nhấn), "callout" }
+5. "comparison_matrix": { "id", "layout": "comparison_matrix", "tag", "title", "leftHeader", "rightHeader", "rows": [{ "dimension", "left", "right" }] (3-4 dòng), "verdict", "callout" }
+6. "journey_flow": { "id", "layout": "journey_flow", "tag", "title", "persona", "steps": [{ "step", "actor", "title", "outcome" }] (4 bước), "svgVisual"?: "<svg viewBox='0 0 480 340' xmlns='http://www.w3.org/2000/svg'>...</svg>", "callout" }
+7. "ui_showcase": { "id", "layout": "ui_showcase", "tag", "title", "screenTitle", "leftPanel": { "heading", "items": ["...", "..."] }, "rightPanel": { "heading", "items": ["...", "..."] }, "annotations": [{ "num": 1, "label", "desc" }, { "num": 2, "label", "desc" }, { "num": 3, "label", "desc" }], "callout" }
+8. "roadmap_cta": { "id", "layout": "roadmap_cta", "tag", "title", "milestones": [{ "phase", "time", "goal", "status": "done"|"doing"|"next" }] (3 mốc), "inScope": ["..."], "outScope": ["..."], "risks": ["..."], "decisionAsk", "callout" }
+
+LUẬT CHỈ ĐẠO NGHỆ THUẬT (PRESENTATION ART DIRECTION):
+- NHỊP ĐIỆU THỊ GIÁC: TUYỆT ĐỐI KHÔNG lặp lại cùng một "layout" ở 2 slide liên tiếp. Biến hóa bố cục sắc nét qua cả 6 slide.
+- CỰC KỲ SÚC TÍCH: Action Title <= 14 từ khẳng định kết luận; tổng nội dung chữ phần thân mỗi slide tối đa 35–45 từ, dễ quét trong 3 giây.
+- MINH HỌA VECTOR SVG ĐỘC BẢN (BẮT BUỘC):
+  * Trên ít nhất 2 đến 3 slide (LUÔN LUÔN có trên "hero_cover" và mọi slide "visual_split"; tùy chọn thêm trên "journey_flow"), hãy tự viết một mã "<svg viewBox='0 0 480 340' xmlns='http://www.w3.org/2000/svg'>...</svg>" sạch, tinh tế, mô tả ĐÚNG NGHIỆP VỤ THỰC TẾ của dự án.
+  * Ví dụ minh họa đúng domain: Hợp đồng pháp lý AI → các trang PDF xếp lớp, kính lúp AI xanh dương phát sáng, dòng điều khoản highlight vàng, khiên bảo mật RBAC; AutoSEO → các nút từ khóa, dây chuyền biên tập bài viết, đường cong thứ hạng tăng trưởng; CSKH/Tổng đài → sóng âm cuộc gọi, thẻ transcript trực tiếp, huy hiệu CRM.
+  * Bảng màu bắt buộc (QLDA Editorial Pastel): #F8FAFC, #EFF6FF, #DBEAFE, #93C5FD, #2563EB, #1E3A8A, #FEF3C7, #F59E0B, #ECFDF5, #10B981, #0F172A, #64748B.
+  * Dùng hình khối bo góc (rx), nhiều lớp tạo chiều sâu nhẹ, nhãn tiếng Việt ngắn gọn sắc nét với font-family='system-ui, sans-serif'.
+  * Dùng dấu nháy đơn (') cho thuộc tính bên trong chuỗi svgVisual để JSON luôn hợp lệ tuyệt đối.
+  * CẤM: <script>, URL ngoài, <foreignObject>, <image>, <style>, event handler (onclick...), và CẤM vẽ vài hình tròn rỗng vô nghĩa!
+- Ràng buộc kiểu dữ liệu: chartData[].before và chartData[].after PHẢI là số (number > 0); milestones[].status chỉ nhận 'done' | 'doing' | 'next'; annotations[].num là 1, 2, 3.`;
+
+  if (audienceMode === 'partner') {
+    return `CHẾ ĐỘ KHÁN GIẢ: Phòng ban Đối tác / Người dùng cuối (audienceMode = "partner").
+Tập trung vào trải nghiệm thực tế hằng ngày, bối cảnh nhân vật sống động, giao diện thao tác 3 bước trực quan, luồng phối hợp và lịch UAT.
+
+Thứ tự BẮT BUỘC của đúng 6 slide (không trùng layout liên tiếp):
+1. s1: layout="hero_cover" (kicker + metrics 3 thẻ + svgVisual độc bản đúng domain dự án + callout)
+2. s2: layout="visual_split" (visualSide="left", Kịch bản sử dụng / Bối cảnh hằng ngày của người dùng + svgVisual độc bản minh họa quy trình mới + 3 points + callout)
+3. s3: layout="ui_showcase" (screenTitle, leftPanel, rightPanel, annotations đánh số 1-2-3 + callout)
+4. s4: layout="journey_flow" (persona + 4 steps rõ actor/title/outcome + tùy chọn svgVisual + callout)
+5. s5: layout="bento_grid" (heroTile + 3-4 tiles tính năng hỗ trợ công việc hằng ngày + callout)
+6. s6: layout="roadmap_cta" (3 milestones lịch UAT & đào tạo + inScope/outScope + risks + decisionAsk + callout)
+
+${layoutCatalog}`;
+  }
+
+  if (audienceMode === 'handover') {
+    return `CHẾ ĐỘ KHÁN GIẢ: Nghiệm thu & Bàn giao V1 (audienceMode = "handover").
+Tập trung vào kết quả UAT & AC từng tính năng, hướng dẫn thao tác nhanh, hiệu quả vận hành đạt được, so sánh Trước/Sau Go-Live và đề xuất ký biên bản nghiệm thu V1.
+
+Thứ tự BẮT BUỘC của đúng 6 slide (không trùng layout liên tiếp):
+1. s1: layout="hero_cover" (kicker + metrics 3 thẻ nêu tiến độ & kết quả UAT + svgVisual độc bản đúng domain dự án + callout)
+2. s2: layout="bento_grid" (heroTile tổng kết tỷ lệ đạt UAT/AC + 3-4 tiles trạng thái nghiệm thu tính năng V1 + callout)
+3. s3: layout="ui_showcase" (Hướng dẫn thao tác nhanh trên 1 màn hình với annotations 1-2-3 + callout)
+4. s4: layout="big_stat" (statValue nổi bật + chartData 4 chỉ số before/after/unit + 2-3 bullets + callout)
+5. s5: layout="comparison_matrix" (So sánh sắc nét Trước vs Sau triển khai V1 trên 4 tiêu chí + verdict + callout)
+6. s6: layout="roadmap_cta" (3 milestones V1.0 Go-Live → V1.1 → V2.0 + inScope bàn giao / outScope chuyển V1.1 + decisionAsk ký nghiệm thu V1 + callout)
+
+${layoutCatalog}`;
+  }
+
+  // Default: executive
+  return `CHẾ ĐỘ KHÁN GIẢ: Ban Giám đốc / Lãnh đạo phê duyệt (audienceMode = "executive").
+Tập trung vào giá trị kinh doanh, so sánh nỗi đau hiện tại vs giải pháp V1, các khối giá trị cốt lõi (Bento Grid), con số ROI định lượng (Big Stat), minh họa kiến trúc/vận hành (Visual Split) và quyết định khóa phạm vi cần duyệt.
+
+Thứ tự BẮT BUỘC của đúng 6 slide (không trùng layout liên tiếp):
+1. s1: layout="hero_cover" (kicker + metrics 3 thẻ + svgVisual độc bản đúng domain dự án + callout)
+2. s2: layout="comparison_matrix" (So sánh Hiện tại vs Giải pháp V1 trên 3-4 tiêu chí sắc nét + verdict + callout)
+3. s3: layout="bento_grid" (heroTile điểm nhấn V1 + 3-4 tiles các khối giá trị cốt lõi + callout)
+4. s4: layout="big_stat" (statValue ROI/tiết kiệm lớn nhất + chartData 4 chỉ số số học before/after/unit + 2-3 bullets + callout)
+5. s5: layout="visual_split" (visualSide="right", svgVisual độc bản minh họa kiến trúc/cơ chế vận hành dự án + 3 points + callout)
+6. s6: layout="roadmap_cta" (3 milestones chạm mốc Go-Live + inScope V1.0 / outScope V1.1 + risks + decisionAsk cho Ban Giám đốc + callout)
+
+${layoutCatalog}`;
+}
+
+export async function generatePresentationDeck({
+  message = '',
+  fileText = '',
+  fileName = '',
+  audienceMode = '',
+  project = null,
+  allProjects = [],
+  aiConfig = null,
+  aiRoles = null,
+  aiProviders = null
+} = {}) {
+  const resolvedMode = resolveAudienceMode(audienceMode, message);
+  const profile = resolveAgentProfile('presenter', aiRoles);
+  const fallbackDeck = buildFallbackPresentationDeck({
+    message,
+    fileText,
+    fileName,
+    audienceMode: resolvedMode,
+    project,
+    allProjects
+  });
+
+  const summaryJson = buildCompactProjectSummary(project, allProjects);
+  const extraProjectDetail = project
+    ? {
+        swimlane: project.swimlane || null,
+        wireframe: project.wireframe || null,
+        rawIdea: String(project.idea?.rawIdea || '').slice(0, 1200),
+        activeBlocks: Array.isArray(project.idea?.activeBlocks) ? project.idea.activeBlocks : [],
+        scopeDetail: (project.scope || []).slice(0, 8).map((s) => ({
+          id: s.id,
+          name: s.name,
+          ver: s.ver,
+          uat: s.uat,
+          ac: String(s.ac || '').slice(0, 140)
+        }))
+      }
+    : null;
+
+  const blueprintPrompt = buildPresentationBlueprintPrompt(resolvedMode);
+
+  const systemPrompt = `${buildRoleSystemPrompt(profile)}
+
+VAI TRÒ CHỈ ĐẠO NGHỆ THUẬT (PRESENTATION ART DIRECTOR):
+Bạn là Giám đốc Nghệ thuật Trình bày (Keynote Art Director) thiết kế bộ Slide thuyết trình tương tác gồm đúng 6 slide bằng tiếng Việt, độ tương phản cao, cực kỳ súc tích và có minh họa Vector SVG độc bản bám sát nghiệp vụ thật của dự án:
+- Action Title <= 14 từ khẳng định thẳng kết luận.
+- Mỗi slide tối đa 35–45 từ nội dung phần thân; giàu số liệu thực tế từ dự án + tài liệu đính kèm (nếu có).
+- Tuyệt đối KHÔNG lặp lại cùng một layout ở 2 slide liên tiếp.
+- Tự sáng tác ít nhất 2–3 minh họa SVG độc bản (svgVisual) mang bản sắc đúng domain dự án theo bảng màu QLDA Editorial Pastel.
+- CHỈ TRẢ VỀ JSON THUẦN HỢP LỆ (strict JSON), KHÔNG thêm lời giải thích, KHÔNG markdown prose ngoài khối JSON.
+
+Cấu trúc JSON gốc bắt buộc:
+{
+  "audienceMode": "${resolvedMode}",
+  "title": "Tên bộ slide thuyết trình",
+  "subtitle": "Phụ đề ngắn gọn nêu mục tiêu dự án",
+  "audience": "${fallbackDeck.audience}",
+  "generatedAt": "${nowPresentationStamp()}",
+  "summary": "Tóm tắt 2 câu ngắn gọn để hiển thị trong bong bóng chat cùng bộ slide",
+  "slides": [ ... đúng 6 slide theo thứ tự dưới đây ... ]
+}
+
+${blueprintPrompt}`;
+
+  const fileSection = String(fileText || '').trim()
+    ? `\n\nNội dung tài liệu/ý tưởng đính kèm (${fileName || 'tai_lieu.txt'}):\n${String(fileText).trim().slice(0, 3500)}`
+    : '';
+
+  const userPrompt = `Dữ liệu dự án thời gian thực (JSON):\n${JSON.stringify(summaryJson)}${
+    extraProjectDetail ? `\n\nChi tiết bổ sung:\n${JSON.stringify(extraProjectDetail)}` : ''
+  }${fileSection}\n\nYêu cầu của người dùng: ${
+    String(message || '').trim() || `Hãy tạo bộ slide thuyết trình 6 trang theo chế độ ${resolvedMode}.`
+  }\n\nHãy xuất JSON chuẩn gồm đúng 6 slide theo cấu trúc Keynote Art Direction đã quy định (kèm svgVisual độc bản đúng domain).`;
+
+  // 1. Multi-provider routing
+  const candidates = resolveProviderCandidates(profile, aiProviders);
+  for (const cand of candidates) {
+    try {
+      const res = await callProviderLlm({
+        provider: cand.provider,
+        model: cand.model,
+        systemPrompt,
+        userPrompt,
+        temperature: 0.35,
+        maxTokens: 5200,
+        timeoutMs: 120000
+      });
+      const parsed = parsePresentationJson(res.text);
+      if (parsed) {
+        const presentation = normalizePresentationDeck(parsed, fallbackDeck);
+        const costVnd = estimateCostVnd(res.model, res.tokensIn, res.tokensOut);
+        return {
+          presentation,
+          reply: presentation.summary,
+          engine: res.engineMode,
+          engineMode: res.engineMode,
+          modelUsed: res.model,
+          providerId: cand.provider.id,
+          providerName: cand.provider.name || cand.provider.id,
+          tokensIn: res.tokensIn,
+          tokensOut: res.tokensOut,
+          costVnd
+        };
+      }
+      console.warn(
+        `[AI Presenter] Provider ${cand.provider.id} (${cand.model}) returned non-JSON slide deck, trying next.`
+      );
+    } catch (err) {
+      console.warn(
+        `[AI Presenter] Provider ${cand.provider.id} (${cand.model}) failed, trying next:`,
+        err?.message || err
+      );
+    }
+  }
+
+  // 2. Legacy aiConfig fallback if no aiProviders succeeded
+  const legacyMode = getAiEngineMode(aiConfig, null);
+  if (legacyMode !== 'local') {
+    const legacyProvider =
+      legacyMode === 'gemini'
+        ? {
+            id: 'legacy_gemini',
+            name: 'Google Gemini (Legacy)',
+            kind: 'gemini',
+            baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
+            apiKey: resolveGeminiKey(aiConfig)
+          }
+        : legacyMode === 'openai'
+          ? {
+              id: 'legacy_openai',
+              name: 'OpenAI (Legacy)',
+              kind: 'openai',
+              baseUrl: 'https://api.openai.com/v1',
+              apiKey: resolveOpenAiKey(aiConfig)
+            }
+          : {
+              id: 'legacy_custom',
+              name: 'Custom LLM (Legacy)',
+              kind: 'openai_compat',
+              baseUrl: resolveCustomBaseUrl(aiConfig),
+              apiKey: resolveCustomKey(aiConfig)
+            };
+    try {
+      const res = await callProviderLlm({
+        provider: legacyProvider,
+        model: resolveModelForEngine(legacyMode, aiConfig),
+        systemPrompt,
+        userPrompt,
+        temperature: 0.35,
+        maxTokens: 5200,
+        timeoutMs: 120000
+      });
+      const parsed = parsePresentationJson(res.text);
+      if (parsed) {
+        const presentation = normalizePresentationDeck(parsed, fallbackDeck);
+        const costVnd = estimateCostVnd(res.model, res.tokensIn, res.tokensOut);
+        return {
+          presentation,
+          reply: presentation.summary,
+          engine: legacyMode,
+          engineMode: res.engineMode,
+          modelUsed: res.model,
+          providerId: legacyProvider.id,
+          providerName: legacyProvider.name,
+          tokensIn: res.tokensIn,
+          tokensOut: res.tokensOut,
+          costVnd
+        };
+      }
+    } catch (err) {
+      console.warn('[AI Presenter] Legacy provider fallback to local deck:', err?.message || err);
+    }
+  }
+
+  // 3. Deterministic rich 6-slide fallback
+  return {
+    presentation: fallbackDeck,
+    reply: fallbackDeck.summary,
+    engine: 'local',
+    engineMode: 'local',
+    modelUsed: 'QLDA Local Presenter Engine',
+    providerId: null,
+    providerName: 'QLDA Local Engine',
+    tokensIn: 0,
+    tokensOut: 0,
+    costVnd: 0
+  };
 }

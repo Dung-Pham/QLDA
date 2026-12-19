@@ -3,76 +3,30 @@ import {
   CheckCircle2,
   ArrowRight,
   Layers,
-  Users,
-  Cpu,
-  ClipboardCheck,
-  Eye,
-  EyeOff,
   FileText,
   RefreshCw,
+  MessageSquare,
   MessageSquarePlus,
   Send,
-  AlertTriangle,
-  Database,
-  Layout,
-  TrendingUp,
-  Compass,
-  ShieldAlert,
-  RotateCcw,
   Presentation,
   X,
-  FileUp,
   Sparkles,
   Image as ImageIcon,
   Trash2,
   ListChecks,
   BarChart3,
   Upload,
+  Loader2,
+  Save,
+  Clock,
+  Users,
 } from 'lucide-react';
-import { InfoTip, CommentPin } from './ContextualComment';
+import { CommentPin } from './ContextualComment';
+import SlideDeckViewer from './SlideDeckViewer';
+import { generateProjectPresentation } from '../api';
 
 const CARD_CLS =
   'bg-white border border-slate-200/70 rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.03)]';
-
-const PRESETS = [
-  {
-    id: 'executive',
-    label: 'Ban Giám đốc',
-    icon: TrendingUp,
-    blocks: ['requirements', 'impact_chart', 'before_after', 'risks'],
-  },
-  {
-    id: 'partner',
-    label: 'Đối tác / KH',
-    icon: Users,
-    blocks: ['requirements', 'impact_chart', 'journey', 'wireframe', 'features'],
-  },
-  {
-    id: 'tech',
-    label: 'Kỹ thuật',
-    icon: Cpu,
-    blocks: ['requirements', 'journey', 'arch', 'risks'],
-  },
-  {
-    id: 'uat',
-    label: 'Nghiệm thu',
-    icon: ClipboardCheck,
-    blocks: ['features', 'wireframe', 'risks'],
-  },
-];
-
-const BLOCK_CATALOG = [
-  { id: 'requirements', label: 'Phân tích YC', title: 'Phân tích Vấn đề & Yêu cầu', icon: ListChecks },
-  { id: 'impact_chart', label: 'Biểu đồ ROI', title: 'Biểu đồ Hiệu quả & Tác động', icon: BarChart3 },
-  { id: 'before_after', label: 'Trước vs Sau', title: 'So sánh Trước vs Sau (ROI)', icon: TrendingUp },
-  { id: 'journey', label: 'Hành trình', title: 'Hành trình sử dụng', icon: Compass },
-  { id: 'wireframe', label: 'Giao diện mẫu', title: 'Giao diện mẫu (Wireframe)', icon: Layout },
-  { id: 'features', label: 'Phạm vi V1/V2', title: 'Phạm vi Chức năng V1/V2', icon: Layers },
-  { id: 'arch', label: 'Kiến trúc', title: 'Kiến trúc & Dữ liệu', icon: Database },
-  { id: 'risks', label: 'Rủi ro & Chốt', title: 'Rủi ro & Điểm cần chốt', icon: ShieldAlert },
-];
-
-const VALID_BLOCK_IDS = BLOCK_CATALOG.map((b) => b.id);
 
 function parseIdeaDocument(rawText, fallbackWhy = {}) {
   const lines = String(rawText || '')
@@ -183,17 +137,6 @@ function getNormalizedIdea(project) {
   const scope = project?.scope || [];
   const swimlane = project?.swimlane || { user: [], sys: [], tech: [] };
 
-  const validActiveBlocks = Array.isArray(existing.activeBlocks)
-    ? existing.activeBlocks.filter((b) => VALID_BLOCK_IDS.includes(b))
-    : [];
-  const normalizedBlocks =
-    validActiveBlocks.length > 0 || (Array.isArray(existing.activeBlocks) && existing.activeBlocks.length === 0)
-      ? validActiveBlocks
-      : ['before_after', 'journey', 'wireframe', 'features'];
-
-  const validPresetIds = PRESETS.map((p) => p.id);
-  const normalizedPreset = validPresetIds.includes(existing.preset) ? existing.preset : 'partner';
-
   const normalizedFeedbacks = Array.isArray(existing.feedbacks)
     ? existing.feedbacks.map((fb) => ({
         author: fb.author || 'Thành viên',
@@ -218,13 +161,12 @@ function getNormalizedIdea(project) {
     mockupImage: existing.mockupImage || '',
     extractedReqs: Array.isArray(existing.extractedReqs) ? existing.extractedReqs : [],
     extractedProblem: existing.extractedProblem || '',
-    preset: normalizedPreset,
-    activeBlocks: normalizedBlocks,
     feedbacks: normalizedFeedbacks,
     aiSummary:
       existing.aiSummary ??
       `Tổng hợp ý kiến từ ${project?.dept || 'Phòng ban'} & Ban quản lý để đội Công nghệ tinh chỉnh trước khi vào quy trình chính thức.`,
     approved: existing.approved ?? project?.stageIdx >= 3,
+    presentation: existing.presentation || null,
     aiPitch: existing.aiPitch ?? {
       goal: why.goal || '',
       features: scope.map((f) => `${f.id} (${f.ver}): ${f.name}`),
@@ -261,6 +203,185 @@ function renderSafeLines(raw) {
   ));
 }
 
+function SystemArchitectureFlowSvg({ project, scope, reqCount }) {
+  const inputLabel = project?.dept || 'Phòng ban';
+  const coreName = String(project?.code || 'CORE-V1').slice(0, 14);
+  const topModules = (scope || []).slice(0, 3).map((f) => f.name || f.id);
+  const moduleLabels =
+    topModules.length > 0
+      ? topModules
+      : ['Tự động hóa nghiệp vụ', 'Đồng bộ dữ liệu realtime', 'Báo cáo & Cảnh báo'];
+
+  return (
+    <svg
+      viewBox="0 0 760 270"
+      className="w-full h-auto select-none"
+      role="img"
+      aria-label="Sơ đồ Kiến trúc Hệ thống và Luồng giá trị"
+    >
+      <defs>
+        <linearGradient id="archBgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stopColor="#F7FAFF" />
+          <stop offset="100%" stopColor="#EDF4FF" />
+        </linearGradient>
+        <linearGradient id="archCoreGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stopColor="#2563EB" />
+          <stop offset="100%" stopColor="#1D4ED8" />
+        </linearGradient>
+        <marker
+          id="archArrow"
+          markerWidth="7"
+          markerHeight="7"
+          refX="5"
+          refY="3.5"
+          orient="auto"
+        >
+          <path d="M0,0.5 L6.5,3.5 L0,6.5 Z" fill="#3B82F6" />
+        </marker>
+      </defs>
+
+      <rect x="0" y="0" width="760" height="270" rx="18" fill="url(#archBgGrad)" />
+
+      {/* Stage headers */}
+      <text x="86" y="26" textAnchor="middle" fill="#64748B" fontSize="10" fontWeight="700" letterSpacing="0.8">
+        1. NGUỒN ĐẦU VÀO
+      </text>
+      <text x="276" y="26" textAnchor="middle" fill="#2563EB" fontSize="10" fontWeight="700" letterSpacing="0.8">
+        2. AI ENGINE CORE
+      </text>
+      <text x="478" y="26" textAnchor="middle" fill="#1D4ED8" fontSize="10" fontWeight="700" letterSpacing="0.8">
+        3. MODULE CHỨC NĂNG
+      </text>
+      <text x="670" y="26" textAnchor="middle" fill="#047857" fontSize="10" fontWeight="700" letterSpacing="0.8">
+        4. KẾT QUẢ PHÒNG BAN
+      </text>
+
+      {/* Animated dashed connector paths: Inputs -> Core */}
+      {[78, 138, 198].map((y, idx) => (
+        <path
+          key={`in-${idx}`}
+          d={`M 152 ${y} C 185 ${y}, 190 138, 220 138`}
+          fill="none"
+          stroke="#93C5FD"
+          strokeWidth="2"
+          strokeDasharray="5 4"
+          markerEnd="url(#archArrow)"
+        >
+          <animate attributeName="stroke-dashoffset" from="18" to="0" dur="2.1s" repeatCount="indefinite" />
+        </path>
+      ))}
+
+      {/* Core -> Modules */}
+      {[78, 138, 198].map((y, idx) => (
+        <path
+          key={`mid-${idx}`}
+          d={`M 332 138 C 362 138, 366 ${y}, 396 ${y}`}
+          fill="none"
+          stroke="#60A5FA"
+          strokeWidth="2"
+          strokeDasharray="5 4"
+          markerEnd="url(#archArrow)"
+        >
+          <animate attributeName="stroke-dashoffset" from="18" to="0" dur="1.9s" repeatCount="indefinite" />
+        </path>
+      ))}
+
+      {/* Modules -> Outcomes */}
+      {[78, 138, 198].map((y, idx) => (
+        <path
+          key={`out-${idx}`}
+          d={`M 560 ${y} C 588 ${y}, 588 138, 608 138`}
+          fill="none"
+          stroke="#34D399"
+          strokeWidth="2"
+          strokeDasharray="5 4"
+        >
+          <animate attributeName="stroke-dashoffset" from="18" to="0" dur="2.2s" repeatCount="indefinite" />
+        </path>
+      ))}
+
+      {/* Column 1: Input Source Nodes */}
+      {[
+        { y: 58, title: inputLabel.slice(0, 16), sub: 'Nghiệp vụ gốc' },
+        { y: 118, title: 'Tài liệu & Excel', sub: `${Math.max(3, reqCount)} yêu cầu` },
+        { y: 178, title: 'Dữ liệu nội bộ', sub: 'API / Biểu mẫu' },
+      ].map((n, i) => (
+        <g key={i} transform={`translate(20, ${n.y})`}>
+          <rect width="132" height="42" rx="11" fill="#FFFFFF" stroke="#E2E8F0" strokeWidth="1" />
+          <circle cx="16" cy="21" r="4" fill="#3B82F6" />
+          <text x="28" y="18" fill="#0F172A" fontSize="11" fontWeight="700">
+            {n.title}
+          </text>
+          <text x="28" y="32" fill="#64748B" fontSize="9.5">
+            {n.sub}
+          </text>
+        </g>
+      ))}
+
+      {/* Column 2: Central AI Engine Core with Pulse */}
+      <g transform="translate(276, 138)">
+        <circle r="60" fill="#2563EB" opacity="0.08">
+          <animate attributeName="r" values="54;64;54" dur="3.2s" repeatCount="indefinite" />
+          <animate attributeName="opacity" values="0.14;0.03;0.14" dur="3.2s" repeatCount="indefinite" />
+        </circle>
+        <circle r="48" fill="url(#archCoreGrad)" />
+        <text x="0" y="-6" textAnchor="middle" fill="#DBEAFE" fontSize="9" fontWeight="700">
+          AI ENGINE
+        </text>
+        <text x="0" y="10" textAnchor="middle" fill="#FFFFFF" fontSize="12" fontWeight="800">
+          {coreName}
+        </text>
+        <text x="0" y="25" textAnchor="middle" fill="#BFDBFE" fontSize="9">
+          Xử lý & Tự động
+        </text>
+      </g>
+
+      {/* Column 3: Modules / Features */}
+      {moduleLabels.map((lbl, i) => {
+        const y = 58 + i * 60;
+        const shortLbl = String(lbl).length > 22 ? `${String(lbl).slice(0, 21)}…` : String(lbl);
+        return (
+          <g key={i} transform={`translate(398, ${y})`}>
+            <rect width="162" height="42" rx="11" fill="#FFFFFF" stroke="#DBEAFE" strokeWidth="1.2" />
+            <rect x="10" y="11" width="22" height="20" rx="6" fill="#E0EEFF" />
+            <text x="21" y="24" textAnchor="middle" fill="#2563EB" fontSize="9.5" fontWeight="800">
+              V1
+            </text>
+            <text x="40" y="25" fill="#1E293B" fontSize="10.5" fontWeight="700">
+              {shortLbl}
+            </text>
+          </g>
+        );
+      })}
+
+      {/* Column 4: Department Outcomes */}
+      <g transform="translate(610, 62)">
+        <rect width="130" height="152" rx="14" fill="#FFFFFF" stroke="#A7F3D0" strokeWidth="1.2" />
+        <rect x="12" y="12" width="106" height="22" rx="11" fill="#ECFDF5" />
+        <text x="65" y="26" textAnchor="middle" fill="#047857" fontSize="9.5" fontWeight="700">
+          GIÁ TRỊ ĐẦU RA
+        </text>
+
+        <text x="65" y="64" textAnchor="middle" fill="#1E3A8A" fontSize="22" fontWeight="800">
+          3.2x
+        </text>
+        <text x="65" y="79" textAnchor="middle" fill="#64748B" fontSize="9.5">
+          Tốc độ xử lý nhanh hơn
+        </text>
+
+        <line x1="20" y1="94" x2="110" y2="94" stroke="#F1F5F9" strokeWidth="1" />
+
+        <text x="65" y="121" textAnchor="middle" fill="#047857" fontSize="20" fontWeight="800">
+          -70%
+        </text>
+        <text x="65" y="136" textAnchor="middle" fill="#64748B" fontSize="9.5">
+          Thao tác thủ công
+        </text>
+      </g>
+    </svg>
+  );
+}
+
 export default function IdeationStudio({
   project,
   role,
@@ -270,9 +391,21 @@ export default function IdeationStudio({
   onToast,
   onOpenComment,
 }) {
+  // 4 clean horizontal tabs: 0 = Bản trình bày, 1 = Minh họa & Sơ đồ, 2 = Hồ sơ Ý tưởng, 3 = Góp ý & Chốt
   const [activeTab, setActiveTab] = useState(0);
+  const [audienceMode, setAudienceMode] = useState('executive');
   const idea = getNormalizedIdea(project);
+  const why = project?.why || {
+    problem: 'Chưa có mô tả vấn đề hiện tại.',
+    solution: idea.rawIdea,
+    goal: 'Tối ưu hóa quy trình và giảm thời gian thao tác thủ công.',
+  };
+
   const [rawIdeaText, setRawIdeaText] = useState(idea.rawIdea);
+  const [problemInput, setProblemInput] = useState(why.problem || '');
+  const [solutionInput, setSolutionInput] = useState(why.solution || idea.rawIdea || '');
+  const [goalInput, setGoalInput] = useState(why.goal || '');
+
   const [showFeedbackModal, setShowFeedbackModal] = useState(false);
   const [feedbackInput, setFeedbackInput] = useState('');
 
@@ -282,37 +415,34 @@ export default function IdeationStudio({
   const [ingestFileName, setIngestFileName] = useState(idea.uploadedFileName || '');
   const [ingestMockupImage, setIngestMockupImage] = useState(idea.mockupImage || '');
   const [ingestMockupName, setIngestMockupName] = useState('');
+  const [generatingSlides, setGeneratingSlides] = useState(false);
+  const [slideModelUsed, setSlideModelUsed] = useState('');
   const wireframeImgInputRef = useRef(null);
 
   useEffect(() => {
     const norm = getNormalizedIdea(project);
+    const w = project?.why || {};
     setRawIdeaText(norm.rawIdea);
     setIngestText(norm.rawIdea);
     setIngestFileName(norm.uploadedFileName || '');
     setIngestMockupImage(norm.mockupImage || '');
-  }, [project?.code, project?.idea?.rawIdea, project?.idea?.mockupImage, project?.idea?.uploadedFileName]);
+    setProblemInput(w.problem || norm.extractedProblem || '');
+    setSolutionInput(w.solution || norm.rawIdea || '');
+    setGoalInput(w.goal || '');
+  }, [
+    project?.code,
+    project?.idea?.rawIdea,
+    project?.idea?.mockupImage,
+    project?.idea?.uploadedFileName,
+    project?.why?.problem,
+    project?.why?.solution,
+    project?.why?.goal,
+  ]);
 
   if (!project) return null;
 
   const countComments = (loc) => (project.comments || []).filter((c) => c.location === loc).length;
-
-  const why = project.why || {
-    problem: 'Chưa có mô tả vấn đề hiện tại.',
-    solution: idea.rawIdea,
-    goal: 'Tối ưu hóa quy trình và giảm thời gian thao tác thủ công.',
-  };
-  const swimlane = project.swimlane || {
-    user: ['Người dùng nhập yêu cầu / dữ liệu đầu vào', 'Kiểm tra kết quả & bấm nghiệm thu'],
-    sys: ['Hệ thống xử lý tự động theo quy tắc nghiệp vụ'],
-    tech: ['Đội Công nghệ giám sát & tối ưu'],
-  };
   const scope = project.scope || [];
-  const archCore = Array.isArray(project.archCore)
-    ? project.archCore
-    : typeof project.archCore === 'string' && project.archCore.trim()
-      ? project.archCore.split('+').map((s) => s.trim()).filter(Boolean)
-      : ['Web Portal', 'Core API', 'Audit & RBAC'];
-  const erd = project.erd || [];
   const wireframe = project.wireframe || {
     title: `Màn hình chính: ${project.name}`,
     leftTitle: '1. Khu vực Đầu vào',
@@ -321,40 +451,10 @@ export default function IdeationStudio({
     rightBody: why.goal,
   };
 
-  const handleSelectPreset = (presetObj) => {
-    onPatchProject({
-      idea: {
-        ...idea,
-        preset: presetObj.id,
-        activeBlocks: [...presetObj.blocks],
-      },
-    });
-    onToast?.(`Đã chuyển góc nhìn: ${presetObj.label}`);
-  };
-
-  const handleToggleBlock = (blockId) => {
-    const exists = idea.activeBlocks.includes(blockId);
-    const nextBlocks = exists
-      ? idea.activeBlocks.filter((b) => b !== blockId)
-      : [...idea.activeBlocks, blockId];
-    onPatchProject({
-      idea: {
-        ...idea,
-        activeBlocks: nextBlocks,
-      },
-    });
-  };
-
-  const handleResetDefaultBlocks = () => {
-    onPatchProject({
-      idea: {
-        ...idea,
-        preset: 'partner',
-        activeBlocks: ['requirements', 'impact_chart', 'journey', 'wireframe', 'features'],
-      },
-    });
-    onToast?.('Đã khôi phục cấu hình mặc định.');
-  };
+  const hasSlides =
+    Boolean(idea.presentation) &&
+    Array.isArray(idea.presentation.slides) &&
+    idea.presentation.slides.length > 0;
 
   const handleOpenIngestModal = () => {
     setIngestText(idea.rawIdea || '');
@@ -438,7 +538,6 @@ export default function IdeationStudio({
 
     const parsed = parseIdeaDocument(trimmed, why);
     const nextVersion = Math.floor(idea.version || 1) + 1;
-    const nextBlocks = ['requirements', 'impact_chart', 'journey', 'wireframe', 'features'];
 
     onPatchProject({
       idea: {
@@ -449,7 +548,6 @@ export default function IdeationStudio({
         mockupImage: ingestMockupImage || '',
         extractedReqs: parsed.extractedReqs,
         extractedProblem: parsed.problem,
-        activeBlocks: nextBlocks,
       },
       why: {
         ...why,
@@ -458,44 +556,40 @@ export default function IdeationStudio({
         goal: parsed.goal || why.goal,
       },
       logs: [
-        `${formatNow()} — [AI Presenter] Đã đọc file ý tưởng & tự động dựng Bản trình bày trực quan v${nextVersion}.`,
+        `${formatNow()} — [AI Presenter] Đã đọc file ý tưởng & cập nhật Hồ sơ Ý tưởng v${nextVersion}.`,
         ...(project.logs || []),
       ],
     });
 
     setRawIdeaText(trimmed);
     setShowIngestModal(false);
-    setActiveTab(0);
-    onToast?.(
-      `AI đã trích xuất ${parsed.extractedReqs.length} yêu cầu & dựng Bản trình bày v${nextVersion}!`,
-    );
+    setActiveTab(2);
+    onToast?.(`AI đã trích xuất ${parsed.extractedReqs.length} yêu cầu & cập nhật v${nextVersion}!`);
   };
 
-  const handleRebuildFromIdea = (e) => {
+  const handleSaveIdeaProfile = (e) => {
     e.preventDefault();
-    const trimmed = rawIdeaText.trim();
-    if (!trimmed) {
-      onToast?.('Vui lòng nhập nội dung tài liệu ý tưởng gốc.');
-      return;
-    }
+    const trimmedRaw = rawIdeaText.trim();
     const nextVersion = Math.floor(idea.version || 1) + 1;
     onPatchProject({
       idea: {
         ...idea,
         version: nextVersion,
-        rawIdea: trimmed,
+        rawIdea: trimmedRaw || solutionInput.trim(),
+        extractedProblem: problemInput.trim(),
       },
       why: {
         ...why,
-        solution: trimmed,
+        problem: problemInput.trim() || why.problem,
+        solution: solutionInput.trim() || trimmedRaw || why.solution,
+        goal: goalInput.trim() || why.goal,
       },
       logs: [
-        `${formatNow()} — Cập nhật tài liệu Ý tưởng gốc v${nextVersion} và làm mới bản trình bày.`,
+        `${formatNow()} — Cập nhật Hồ sơ Ý tưởng (Why & Tài liệu gốc) phiên bản v${nextVersion}.`,
         ...(project.logs || []),
       ],
     });
-    setActiveTab(0);
-    onToast?.(`Đã cập nhật bản trình bày phiên bản v${nextVersion}!`);
+    onToast?.(`Đã lưu Hồ sơ Ý tưởng phiên bản v${nextVersion}!`);
   };
 
   const handleAddFeedback = (e) => {
@@ -523,7 +617,7 @@ export default function IdeationStudio({
     });
     setFeedbackInput('');
     setShowFeedbackModal(false);
-    setActiveTab(2);
+    setActiveTab(3);
     onToast?.('Đã ghi nhận góp ý & cập nhật bản tổng hợp.');
   };
 
@@ -595,98 +689,639 @@ export default function IdeationStudio({
     onGoToTab?.('design', 0);
   };
 
-  const renderBlock = (blockMeta) => {
-    const loc = `Ý tưởng › ${blockMeta.title}`;
-    const commentCount = countComments(loc);
+  const AUDIENCE_MODES = [
+    { value: 'executive', label: 'Ban Giám đốc' },
+    { value: 'department', label: 'Phòng ban (Storyboard & UI)' },
+    { value: 'signoff', label: 'Nghiệm thu V1' },
+  ];
 
-    if (blockMeta.id === 'requirements') {
-      const reqItems =
-        idea.extractedReqs && idea.extractedReqs.length > 0
-          ? idea.extractedReqs
-          : scope.map((f) => `${f.id} (${f.ver || 'V1'}): ${f.name}${f.ac ? ` — ${f.ac}` : ''}`);
-      const problemSummary = idea.extractedProblem || why.problem;
+  const handleGenerateSlides = async () => {
+    if (!project?.code || generatingSlides) return;
+    setGeneratingSlides(true);
+    try {
+      const content = (rawIdeaText || idea.rawIdea || '').trim();
+      const res = await generateProjectPresentation(project.code, {
+        rawIdea: content,
+        fileText: content,
+        fileName: idea.uploadedFileName || '',
+        audienceMode,
+      });
+      if (res?.presentation) {
+        setSlideModelUsed(res?.modelUsed || '');
+        const modeLabel =
+          AUDIENCE_MODES.find((m) => m.value === audienceMode)?.label || 'Ban Giám đốc';
+        onPatchProject({
+          idea: {
+            ...idea,
+            presentation: res.presentation,
+          },
+          logs: [
+            `${formatNow()} — [AI Thuyết trình] Đã tạo Bản trình bày (${modeLabel} · ${res.presentation.slides?.length || 0} trang).`,
+            ...(project.logs || []),
+          ],
+        });
+        setActiveTab(0);
+        onToast?.(`AI đã tạo xong Bản trình bày (${modeLabel})!`);
+      } else {
+        onToast?.('Máy chủ chưa trả về dữ liệu Bản trình bày.', 'warn');
+      }
+    } catch (err) {
+      onToast?.(`Không thể tạo Bản trình bày: ${err.message}`, 'error');
+    } finally {
+      setGeneratingSlides(false);
+    }
+  };
 
-      return (
-        <div
-          key="requirements"
-          data-comment-zone="Khối: Phân tích Vấn đề & Yêu cầu"
-          className={`${CARD_CLS} overflow-hidden`}
-        >
-          <div className="flex items-center justify-between px-5 py-3 bg-[#FAFBFD] border-b border-slate-100">
-            <div className="flex flex-wrap items-center gap-2 font-semibold text-slate-800 text-sm">
-              <ListChecks className="w-4 h-4 text-sky-500" />
-              <span>{blockMeta.title}</span>
-              {idea.uploadedFileName && (
-                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-sky-50 text-sky-700 text-[11px] font-medium">
-                  <FileText className="w-3 h-3" />
-                  {idea.uploadedFileName}
-                </span>
-              )}
-            </div>
-            <CommentPin
-              location={loc}
-              moduleId="ideation"
-              count={commentCount}
-              onOpenComment={onOpenComment}
-            />
+  // Impact metrics for Tab 2 SVG Chart
+  const reqBonus = Math.min(8, (idea.extractedReqs?.length || 0) * 1);
+  const impactMetrics = [
+    {
+      label: 'Tốc độ xử lý',
+      before: 28,
+      after: Math.min(96, 86 + reqBonus),
+      afterColor: '#2563EB',
+      gainText: 'Nhanh hơn ~3.2x',
+    },
+    {
+      label: 'Mức độ tự động hóa',
+      before: 18,
+      after: Math.min(94, 80 + reqBonus),
+      afterColor: '#10B981',
+      gainText: 'Giảm ~70% thao tác tay',
+    },
+    {
+      label: 'Chuẩn hóa dữ liệu',
+      before: 54,
+      after: 98,
+      afterColor: '#3B82F6',
+      gainText: 'Độ chính xác 98%',
+    },
+  ];
+
+  const reqItems =
+    idea.extractedReqs && idea.extractedReqs.length > 0
+      ? idea.extractedReqs
+      : scope.map((f) => `${f.id} (${f.ver || 'V1'}): ${f.name}${f.ac ? ` — ${f.ac}` : ''}`);
+
+  const TABS = [
+    { idx: 0, label: 'Bản trình bày', icon: Presentation },
+    { idx: 1, label: 'Minh họa & Sơ đồ', icon: Layers },
+    { idx: 2, label: 'Hồ sơ Ý tưởng', icon: FileText },
+    { idx: 3, label: 'Góp ý & Chốt', icon: MessageSquare, badge: idea.feedbacks.length },
+  ];
+
+  const approvalLogs = (project.logs || [])
+    .filter((l) => /ý tưởng|slide|góp ý|chốt/i.test(String(l)))
+    .slice(0, 6);
+
+  return (
+    <div className="space-y-4">
+      {/* SINGLE COMPACT TOP STRIP: 4 Horizontal Tabs (Left) + 1 Grouped Icon Pill Bar & Primary Status Pill (Right) */}
+      <div
+        data-comment-zone="Ý tưởng & Trình bày"
+        className={`${CARD_CLS} px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-3`}
+      >
+        {/* Left: 4 Crisp Horizontal Tabs */}
+        <div className="inline-flex flex-wrap items-center gap-1 bg-[#F2F6FB] p-1 rounded-xl">
+          {TABS.map((tab) => {
+            const Icon = tab.icon;
+            const active = activeTab === tab.idx;
+            return (
+              <button
+                key={tab.idx}
+                type="button"
+                onClick={() => setActiveTab(tab.idx)}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                  active
+                    ? 'bg-white text-[#2563EB] shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
+                }`}
+              >
+                <Icon className="w-3.5 h-3.5 shrink-0" />
+                <span>{tab.label}</span>
+                {typeof tab.badge === 'number' && (
+                  <span
+                    className={`ml-0.5 px-1.5 py-0.2 rounded-full text-[10px] font-bold tabular-nums ${
+                      active ? 'bg-[#E0EEFF] text-[#2563EB]' : 'bg-slate-200/70 text-slate-600'
+                    }`}
+                  >
+                    {tab.badge}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Right: Compact Audience Mode Selector + Grouped Icon Pill Bar + Primary Status/CTA Pill */}
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="inline-flex items-center gap-1.5 bg-[#F2F6FB] border border-slate-200/70 rounded-lg pl-2.5 pr-1.5 h-8">
+            <Users className="w-3.5 h-3.5 text-[#2563EB] shrink-0" />
+            <select
+              value={audienceMode}
+              onChange={(e) => setAudienceMode(e.target.value)}
+              title="Chọn đối tượng trình bày"
+              aria-label="Chọn đối tượng trình bày"
+              className="bg-transparent text-xs font-semibold text-slate-700 focus:outline-none cursor-pointer pr-1"
+            >
+              {AUDIENCE_MODES.map((m) => (
+                <option key={m.value} value={m.value}>
+                  {m.label}
+                </option>
+              ))}
+            </select>
           </div>
 
-          <div className="p-5 grid grid-cols-1 lg:grid-cols-12 gap-4">
-            {/* Left: Vấn đề & Bối cảnh */}
-            <div className="lg:col-span-5 rounded-xl bg-[#FAFBFD] border border-slate-200/70 p-4 flex flex-col justify-between space-y-3">
-              <div className="space-y-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-sky-50 text-sky-700 text-[11px] font-medium">
-                    Vấn đề & Bối cảnh
-                  </span>
-                  <span className="text-[11px] text-slate-400">{project.dept}</span>
-                </div>
-                <p className="text-sm text-slate-700 leading-relaxed">{problemSummary}</p>
+          <div className="bg-[#F2F6FB] border border-slate-200/70 rounded-lg p-0.5 flex items-center gap-0.5">
+            <button
+              type="button"
+              disabled={generatingSlides}
+              onClick={handleGenerateSlides}
+              title={
+                generatingSlides
+                  ? 'Đang tạo Bản trình bày...'
+                  : 'AI Tạo Bản trình bày theo đối tượng đã chọn'
+              }
+              aria-label="AI Tạo Bản trình bày"
+              className="h-7 w-7 rounded-md inline-flex items-center justify-center text-[#2563EB] hover:bg-white transition-colors cursor-pointer disabled:opacity-60"
+            >
+              {generatingSlides ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Sparkles className="w-3.5 h-3.5" />
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={handleOpenIngestModal}
+              title="Nạp File Ý tưởng (.md/.txt/.docx)"
+              aria-label="Nạp File Ý tưởng"
+              className="h-7 w-7 rounded-md inline-flex items-center justify-center text-slate-600 hover:text-[#2563EB] hover:bg-white transition-colors cursor-pointer"
+            >
+              <Upload className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowFeedbackModal(true)}
+              title="Thêm góp ý cho ý tưởng"
+              aria-label="Thêm góp ý cho ý tưởng"
+              className="h-7 w-7 rounded-md inline-flex items-center justify-center text-slate-600 hover:text-[#2563EB] hover:bg-white transition-colors cursor-pointer"
+            >
+              <MessageSquarePlus className="w-3.5 h-3.5" />
+            </button>
+          </div>
+
+          {idea.approved ? (
+            <button
+              type="button"
+              onClick={() => onGoToTab?.('design', 0)}
+              title="Đã chốt Ý tưởng — bấm để sang Thiết kế & Kiến trúc"
+              className="inline-flex items-center gap-1.5 px-3 h-8 rounded-lg bg-emerald-50 hover:bg-emerald-100/80 text-emerald-700 font-semibold text-xs transition-colors cursor-pointer"
+            >
+              <CheckCircle2 className="w-3.5 h-3.5" />
+              <span>Đã chốt v{idea.version}</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={handleApproveIdea}
+              className="inline-flex items-center gap-1.5 px-3.5 h-8 rounded-lg bg-[#2563EB] hover:bg-[#1d4ed8] text-white font-semibold text-xs transition-colors cursor-pointer"
+            >
+              <CheckCircle2 className="w-3.5 h-3.5" />
+              <span>Chốt Ý tưởng</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* TAB 0: BẢN TRÌNH BÀY — Full-width 16:9 Editorial Presentation Canvas */}
+      {activeTab === 0 && (
+        <div>
+          {hasSlides ? (
+            <SlideDeckViewer
+              presentation={idea.presentation}
+              modelUsed={slideModelUsed}
+            />
+          ) : (
+            <div className={`${CARD_CLS} px-6 py-16 flex flex-col items-center justify-center text-center`}>
+              <div className="w-14 h-14 rounded-2xl bg-[#F2F7FF] text-[#2563EB] flex items-center justify-center mb-4">
+                <Presentation className="w-7 h-7" />
               </div>
-              <div className="pt-3 border-t border-slate-200/70 space-y-1">
-                <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                  Mục tiêu kỳ vọng
+              <h3 className="text-base font-bold text-slate-900 mb-1.5">
+                Chưa có Bản trình bày trực quan
+              </h3>
+              <p className="text-xs text-slate-500 max-w-md leading-relaxed mb-5">
+                AI sẽ tổng hợp bài toán, minh họa bối cảnh, Storyboard / UI Mockup, biểu đồ ROI và ma trận phạm vi V1 thành bộ Slide 16:9 tinh gọn — tối ưu theo đúng đối tượng người nghe.
+              </p>
+              <div className="inline-flex flex-wrap items-center justify-center gap-1.5 bg-[#F2F6FB] p-1 rounded-xl mb-5">
+                {AUDIENCE_MODES.map((m) => {
+                  const selected = audienceMode === m.value;
+                  return (
+                    <button
+                      key={m.value}
+                      type="button"
+                      onClick={() => setAudienceMode(m.value)}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                        selected
+                          ? 'bg-white text-[#2563EB] shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      {m.label}
+                    </button>
+                  );
+                })}
+              </div>
+              <button
+                type="button"
+                disabled={generatingSlides}
+                onClick={handleGenerateSlides}
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#2563EB] hover:bg-[#1d4ed8] text-white text-xs font-semibold transition-colors cursor-pointer disabled:opacity-60"
+              >
+                {generatingSlides ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <span>Đang khởi tạo Bản trình bày...</span>
+                  </>
+                ) : (
+                  <>
+                    <Sparkles className="w-4 h-4" />
+                    <span>AI Tạo Bản trình bày</span>
+                  </>
+                )}
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* TAB 1: MINH HỌA & SƠ ĐỒ — Clean 2-Panel Visual Illustration Studio */}
+      {activeTab === 1 && (
+        <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
+          {/* Left Panel (7 cols): Interactive SVG Architecture + Impact Comparison Chart */}
+          <div className="xl:col-span-7 space-y-4">
+            <div
+              data-comment-zone="Minh họa: Sơ đồ Hệ thống & Tác động"
+              className={`${CARD_CLS} overflow-hidden`}
+            >
+              <div className="flex items-center justify-between px-5 py-3 bg-[#FAFBFD] border-b border-slate-100">
+                <div className="flex items-center gap-2 font-semibold text-slate-800 text-sm">
+                  <Sparkles className="w-4 h-4 text-[#2563EB]" />
+                  <span>Sơ đồ Hệ thống & Luồng Giá trị</span>
                 </div>
-                <p className="text-xs text-slate-600 leading-relaxed">{why.goal}</p>
+                <CommentPin
+                  location="Ý tưởng › Sơ đồ Hệ thống & Tác động"
+                  moduleId="ideation"
+                  count={countComments('Ý tưởng › Sơ đồ Hệ thống & Tác động')}
+                  onOpenComment={onOpenComment}
+                />
+              </div>
+              <div className="p-4">
+                <SystemArchitectureFlowSvg
+                  project={project}
+                  scope={scope}
+                  reqCount={reqItems.length}
+                />
               </div>
             </div>
 
-            {/* Right: Danh sách Yêu cầu nghiệp vụ đã trích xuất */}
-            <div className="lg:col-span-7 rounded-xl bg-[#FAFBFD] border border-slate-200/70 p-4 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[11px] font-medium">
-                    Yêu cầu nghiệp vụ đã trích xuất
+            {/* Impact Comparison SVG Chart */}
+            <div
+              data-comment-zone="Minh họa: Biểu đồ Hiệu quả & Tác động"
+              className={`${CARD_CLS} overflow-hidden`}
+            >
+              <div className="flex items-center justify-between px-5 py-3 bg-[#FAFBFD] border-b border-slate-100">
+                <div className="flex items-center gap-2 font-semibold text-slate-800 text-sm">
+                  <BarChart3 className="w-4 h-4 text-[#2563EB]" />
+                  <span>Biểu đồ So sánh Tác động (Trước vs Sau)</span>
+                </div>
+                <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-[#E0EEFF] text-[#2563EB] text-[11px] font-semibold">
+                  Ước tính {project.version || 'V1.0'}
+                </span>
+              </div>
+              <div className="p-4 space-y-3">
+                <div className="flex flex-wrap items-center gap-4 text-[11px] text-slate-500">
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="w-2.5 h-2.5 rounded-xs bg-slate-300" />
+                    Trước triển khai
                   </span>
-                  <span className="text-[11px] font-medium text-slate-400">
-                    {reqItems.length} hạng mục
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="w-2.5 h-2.5 rounded-xs bg-[#2563EB]" />
+                    Sau triển khai V1
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="w-2.5 h-2.5 rounded-xs bg-emerald-500" />
+                    Tự động hóa
                   </span>
                 </div>
+
+                <svg
+                  viewBox="0 0 640 210"
+                  className="w-full h-auto"
+                  role="img"
+                  aria-label="Biểu đồ so sánh hiệu quả trước và sau triển khai"
+                >
+                  {[0, 25, 50, 75, 100].map((tick) => {
+                    const x = 165 + (tick / 100) * 415;
+                    return (
+                      <g key={tick}>
+                        <line
+                          x1={x}
+                          y1={8}
+                          x2={x}
+                          y2={184}
+                          stroke="#E2E8F0"
+                          strokeDasharray={tick === 0 ? undefined : '3 3'}
+                          strokeWidth="1"
+                        />
+                        <text
+                          x={x}
+                          y={200}
+                          textAnchor="middle"
+                          fill="#94A3B8"
+                          fontSize="10"
+                          fontWeight="600"
+                        >
+                          {tick}%
+                        </text>
+                      </g>
+                    );
+                  })}
+
+                  {impactMetrics.map((m, idx) => {
+                    const y = 16 + idx * 58;
+                    const bw = Math.max(8, (m.before / 100) * 415);
+                    const aw = Math.max(8, (m.after / 100) * 415);
+                    return (
+                      <g key={m.label}>
+                        <text x="152" y={y + 15} textAnchor="end" fill="#334155" fontSize="11.5" fontWeight="700">
+                          {m.label}
+                        </text>
+                        <text x="152" y={y + 30} textAnchor="end" fill="#2563EB" fontSize="10" fontWeight="600">
+                          +{m.after - m.before}%
+                        </text>
+
+                        <rect x="165" y={y + 2} width={bw} height="13" rx="6" fill="#CBD5E1" />
+                        <text x={165 + bw + 7} y={y + 12} fill="#64748B" fontSize="10.5" fontWeight="600">
+                          {m.before}%
+                        </text>
+
+                        <rect x="165" y={y + 20} width={aw} height="15" rx="7" fill={m.afterColor} />
+                        <text x={165 + aw + 7} y={y + 31} fill="#0F172A" fontSize="11" fontWeight="800">
+                          {m.after}%
+                        </text>
+                      </g>
+                    );
+                  })}
+                </svg>
+              </div>
+            </div>
+          </div>
+
+          {/* Right Panel (5 cols): Giao diện mẫu (UI Mockup Gallery) */}
+          <div
+            data-comment-zone="Minh họa: Giao diện mẫu (UI Mockup)"
+            className={`xl:col-span-5 ${CARD_CLS} overflow-hidden`}
+          >
+            <div className="flex items-center justify-between px-5 py-3 bg-[#FAFBFD] border-b border-slate-100">
+              <div className="flex items-center gap-2 font-semibold text-slate-800 text-sm">
+                <ImageIcon className="w-4 h-4 text-[#2563EB]" />
+                <span>Giao diện mẫu (UI Mockup)</span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <input
+                  ref={wireframeImgInputRef}
+                  type="file"
+                  accept="image/*"
+                  onChange={handleQuickWireframeImage}
+                  className="hidden"
+                />
+                <div className="inline-flex items-center rounded-lg bg-[#F2F6FB] p-0.5 border border-slate-200/70 gap-0.5">
+                  <button
+                    type="button"
+                    onClick={() => wireframeImgInputRef.current?.click()}
+                    title={idea.mockupImage ? 'Thay ảnh giao diện mẫu' : 'Tải ảnh giao diện mẫu'}
+                    aria-label="Tải ảnh giao diện mẫu"
+                    className="h-7 w-7 rounded-md inline-flex items-center justify-center text-[#2563EB] hover:bg-white transition-colors cursor-pointer"
+                  >
+                    <Upload className="w-3.5 h-3.5" />
+                  </button>
+                  {idea.mockupImage && (
+                    <button
+                      type="button"
+                      onClick={handleRemoveMockupImage}
+                      title="Gỡ ảnh giao diện mẫu"
+                      aria-label="Gỡ ảnh giao diện mẫu"
+                      className="h-7 w-7 rounded-md inline-flex items-center justify-center text-slate-500 hover:text-rose-600 hover:bg-white transition-colors cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+                <CommentPin
+                  location="Ý tưởng › Giao diện mẫu"
+                  moduleId="ideation"
+                  count={countComments('Ý tưởng › Giao diện mẫu')}
+                  onOpenComment={onOpenComment}
+                />
+              </div>
+            </div>
+
+            <div className="p-4">
+              <div className="rounded-xl border border-slate-200/70 overflow-hidden bg-[#FAFBFD]">
+                <div className="flex items-center justify-between px-3.5 py-2 bg-slate-50 border-b border-slate-200/70 text-xs">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <span className="flex gap-1 shrink-0">
+                      <span className="w-2 h-2 rounded-full bg-slate-300" />
+                      <span className="w-2 h-2 rounded-full bg-slate-300" />
+                      <span className="w-2 h-2 rounded-full bg-slate-300" />
+                    </span>
+                    <span className="font-medium text-slate-700 ml-1 truncate">
+                      {wireframe.title}
+                    </span>
+                  </div>
+                  <span className="px-2 py-0.5 rounded-full bg-[#E0EEFF] text-[#2563EB] text-[10px] font-semibold shrink-0">
+                    {idea.mockupImage ? 'Mockup UI' : 'Wireframe V1'}
+                  </span>
+                </div>
+
+                {idea.mockupImage ? (
+                  <div className="p-3 bg-white flex items-center justify-center">
+                    <img
+                      src={idea.mockupImage}
+                      alt={`Giao diện mẫu ${project.name}`}
+                      className="max-h-[420px] w-auto max-w-full rounded-xl object-contain"
+                    />
+                  </div>
+                ) : (
+                  <div className="p-4 space-y-3">
+                    <div className="rounded-xl bg-white p-3.5 space-y-1.5">
+                      <div className="text-xs font-bold text-slate-800">{wireframe.leftTitle}</div>
+                      <div className="text-xs text-slate-600 leading-relaxed space-y-1">
+                        {renderSafeLines(wireframe.leftBody)}
+                      </div>
+                    </div>
+                    <div className="rounded-xl bg-[#F2F7FF] p-3.5 space-y-1.5">
+                      <div className="text-xs font-bold text-[#1E3A8A]">{wireframe.rightTitle}</div>
+                      <div className="text-xs text-slate-600 leading-relaxed space-y-1">
+                        {renderSafeLines(wireframe.rightBody)}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => wireframeImgInputRef.current?.click()}
+                      className="w-full py-2.5 rounded-xl border border-dashed border-slate-300 hover:border-[#2563EB] hover:bg-[#F2F7FF]/60 text-xs font-medium text-slate-500 hover:text-[#2563EB] inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                    >
+                      <ImageIcon className="w-3.5 h-3.5" />
+                      <span>Tải ảnh giao diện mẫu (PNG / JPG)</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 2: HỒ SƠ Ý TƯỞNG — Problem / Solution / Goal (Why) Editor + Raw Idea + AI Extracted Requirements */}
+      {activeTab === 2 && (
+        <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
+          {/* Left (7 cols): Problem / Solution / Goal + Raw Idea Form */}
+          <form
+            onSubmit={handleSaveIdeaProfile}
+            data-comment-zone="Hồ sơ Ý tưởng (Why & Tài liệu gốc)"
+            className={`xl:col-span-7 ${CARD_CLS} overflow-hidden`}
+          >
+            <div className="flex items-center justify-between px-5 py-3 bg-[#FAFBFD] border-b border-slate-100">
+              <div className="flex items-center gap-2 font-semibold text-slate-800 text-sm">
+                <FileText className="w-4 h-4 text-[#2563EB]" />
+                <span>Hồ sơ Ý tưởng & Bài toán (v{idea.version})</span>
+              </div>
+              <button
+                type="submit"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#2563EB] hover:bg-[#1d4ed8] text-white text-xs font-semibold transition-colors cursor-pointer"
+              >
+                <Save className="w-3.5 h-3.5" />
+                <span>Lưu v{Math.floor(idea.version || 1) + 1}</span>
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                <div className="space-y-1.5">
+                  <label className="text-[11px] font-bold uppercase tracking-wider text-rose-600">
+                    Vấn đề hiện tại (Problem)
+                  </label>
+                  <textarea
+                    rows={3}
+                    value={problemInput}
+                    onChange={(e) => setProblemInput(e.target.value)}
+                    placeholder="Mô tả điểm nghẽn, thao tác thủ công hiện tại..."
+                    className="w-full rounded-xl bg-[#FFF7F7]/60 border border-slate-200/70 px-3.5 py-2.5 text-xs text-slate-700 focus:outline-none focus:border-[#2563EB] focus:bg-white transition-colors leading-relaxed"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <label className="text-[11px] font-bold uppercase tracking-wider text-emerald-700">
+                    Mục tiêu kỳ vọng (Goal / Why)
+                  </label>
+                  <textarea
+                    rows={3}
+                    value={goalInput}
+                    onChange={(e) => setGoalInput(e.target.value)}
+                    placeholder="Kết quả đo lường được sau khi triển khai V1..."
+                    className="w-full rounded-xl bg-emerald-50/40 border border-slate-200/70 px-3.5 py-2.5 text-xs text-slate-700 focus:outline-none focus:border-[#2563EB] focus:bg-white transition-colors leading-relaxed"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="text-[11px] font-bold uppercase tracking-wider text-[#2563EB]">
+                    Giải pháp & Tài liệu Ý tưởng gốc (Solution)
+                  </label>
+                  <span className="text-[11px] text-slate-400 tabular-nums">
+                    {rawIdeaText.length} ký tự
+                  </span>
+                </div>
+                <textarea
+                  rows={5}
+                  value={rawIdeaText}
+                  onChange={(e) => {
+                    setRawIdeaText(e.target.value);
+                    setSolutionInput(e.target.value);
+                  }}
+                  placeholder="Nhập mô tả giải pháp chi tiết, ghi chú họp hoặc nội dung từ file ý tưởng..."
+                  className="w-full rounded-xl bg-[#FAFBFD] border border-slate-200/70 px-3.5 py-2.5 text-xs text-slate-700 focus:outline-none focus:border-[#2563EB] focus:bg-white transition-colors leading-relaxed"
+                />
+              </div>
+
+              <div className="rounded-xl bg-[#F2F7FF] px-4 py-3 flex items-start gap-2.5">
+                <Sparkles className="w-4 h-4 text-[#2563EB] shrink-0 mt-0.5" />
+                <div className="space-y-0.5">
+                  <div className="text-[11px] font-bold text-[#1E3A8A]">Tóm tắt AI</div>
+                  <p className="text-xs text-slate-600 leading-relaxed">{idea.aiSummary}</p>
+                </div>
+              </div>
+            </div>
+          </form>
+
+          {/* Right (5 cols): AI Extracted Requirements List */}
+          <div
+            data-comment-zone="Yêu cầu nghiệp vụ trích xuất"
+            className={`xl:col-span-5 ${CARD_CLS} overflow-hidden`}
+          >
+            <div className="flex items-center justify-between px-5 py-3 bg-[#FAFBFD] border-b border-slate-100">
+              <div className="flex items-center gap-2 font-semibold text-slate-800 text-sm">
+                <ListChecks className="w-4 h-4 text-[#2563EB]" />
+                <span>Yêu cầu trích xuất ({reqItems.length})</span>
+              </div>
+              <div className="flex items-center gap-1.5">
                 {role !== 'dept' && idea.extractedReqs?.length > 0 && (
                   <button
                     type="button"
                     onClick={handlePushReqsToScope}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-700 text-[11px] font-medium transition-colors cursor-pointer"
+                    title="Đồng bộ yêu cầu sang Bảng Chức năng (Scope)"
+                    aria-label="Đồng bộ sang Scope"
+                    className="h-7 w-7 rounded-lg inline-flex items-center justify-center bg-[#E0EEFF] hover:bg-blue-100 text-[#2563EB] transition-colors cursor-pointer"
                   >
                     <Layers className="w-3.5 h-3.5" />
-                    <span>Đẩy sang Bảng Chức năng</span>
-                    <ArrowRight className="w-3 h-3" />
                   </button>
                 )}
+                <button
+                  type="button"
+                  onClick={handleOpenIngestModal}
+                  title="Nạp file ý tưởng mới"
+                  aria-label="Nạp file ý tưởng mới"
+                  className="h-7 w-7 rounded-lg inline-flex items-center justify-center bg-[#F2F6FB] hover:bg-[#E0EEFF] text-slate-600 hover:text-[#2563EB] transition-colors cursor-pointer"
+                >
+                  <Upload className="w-3.5 h-3.5" />
+                </button>
               </div>
+            </div>
+
+            <div className="p-4">
+              {idea.uploadedFileName && (
+                <div className="mb-3 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#F2F7FF] text-[#2563EB] text-[11px] font-medium">
+                  <FileText className="w-3 h-3" />
+                  <span className="truncate max-w-[260px]">{idea.uploadedFileName}</span>
+                </div>
+              )}
 
               {reqItems.length === 0 ? (
-                <p className="text-xs text-slate-400 py-4 text-center">
-                  Chưa có yêu cầu nào được trích xuất. Bấm &quot;Nạp File Ý tưởng&quot; để AI tự động phân tích.
-                </p>
+                <div className="py-10 text-center space-y-2">
+                  <p className="text-xs text-slate-400">
+                    Chưa có yêu cầu trích xuất. Nạp file ý tưởng để AI tự động tách hạng mục.
+                  </p>
+                </div>
               ) : (
-                <ul className="space-y-2">
+                <ul className="space-y-2 max-h-[420px] overflow-y-auto pr-1">
                   {reqItems.map((req, idx) => (
                     <li
                       key={idx}
-                      className="flex items-start gap-2.5 rounded-xl bg-white border border-slate-200/70 px-3.5 py-2.5 text-xs text-slate-700 leading-relaxed"
+                      className="flex items-start gap-2.5 rounded-xl bg-[#FAFBFD] px-3.5 py-2.5 text-xs text-slate-700 leading-relaxed"
                     >
-                      <span className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-sky-50 text-sky-700 text-[11px] font-semibold shrink-0 mt-0.5">
+                      <span className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-[#E0EEFF] text-[#2563EB] text-[10.5px] font-bold shrink-0 mt-0.5 tabular-nums">
                         {idx + 1}
                       </span>
                       <span className="flex-1">{req}</span>
@@ -697,818 +1332,106 @@ export default function IdeationStudio({
             </div>
           </div>
         </div>
-      );
-    }
-
-    if (blockMeta.id === 'impact_chart') {
-      const reqBonus = Math.min(8, (idea.extractedReqs?.length || 0) * 1);
-      const metrics = [
-        {
-          label: 'Tốc độ xử lý',
-          before: 28,
-          after: Math.min(96, 86 + reqBonus),
-          afterColor: '#38bdf8',
-          gainText: 'Nhanh hơn ~3.2x',
-        },
-        {
-          label: 'Mức độ tự động hóa',
-          before: 18,
-          after: Math.min(94, 80 + reqBonus),
-          afterColor: '#34d399',
-          gainText: 'Giảm ~70% thao tác tay',
-        },
-        {
-          label: 'Độ chính xác / Chuẩn hóa',
-          before: 54,
-          after: 98,
-          afterColor: '#38bdf8',
-          gainText: 'Chuẩn hóa dữ liệu 98%',
-        },
-      ];
-
-      const chartLeft = 175;
-      const chartWidth = 420;
-      const rowHeight = 64;
-      const svgHeight = metrics.length * rowHeight + 36;
-
-      return (
-        <div
-          key="impact_chart"
-          data-comment-zone="Khối: Biểu đồ Hiệu quả & Tác động"
-          className={`${CARD_CLS} overflow-hidden`}
-        >
-          <div className="flex items-center justify-between px-5 py-3 bg-[#FAFBFD] border-b border-slate-100">
-            <div className="flex items-center gap-2 font-semibold text-slate-800 text-sm">
-              <BarChart3 className="w-4 h-4 text-sky-500" />
-              <span>{blockMeta.title}</span>
-            </div>
-            <CommentPin
-              location={loc}
-              moduleId="ideation"
-              count={commentCount}
-              onOpenComment={onOpenComment}
-            />
-          </div>
-
-          <div className="p-5 space-y-4">
-            {/* Legend + Quick KPIs */}
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex flex-wrap items-center gap-4 text-xs text-slate-600">
-                <span className="inline-flex items-center gap-1.5">
-                  <span className="w-3 h-3 rounded-sm bg-[#fda4af]" />
-                  <span>Trước khi có hệ thống</span>
-                </span>
-                <span className="inline-flex items-center gap-1.5">
-                  <span className="w-3 h-3 rounded-sm bg-[#38bdf8]" />
-                  <span>Sau khi triển khai V1 (Hiệu suất)</span>
-                </span>
-                <span className="inline-flex items-center gap-1.5">
-                  <span className="w-3 h-3 rounded-sm bg-[#34d399]" />
-                  <span>Tự động hóa V1</span>
-                </span>
-              </div>
-              <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-sky-50 text-sky-700 text-[11px] font-medium">
-                Ước tính ROI ({project.version || 'V1.0'})
-              </span>
-            </div>
-
-            {/* Executive SVG Horizontal Bar Chart */}
-            <div className="rounded-xl bg-[#FAFBFD] border border-slate-200/70 p-4 overflow-x-auto">
-              <svg
-                viewBox={`0 0 660 ${svgHeight}`}
-                className="w-full min-w-[540px] h-auto"
-                role="img"
-                aria-label="Biểu đồ so sánh hiệu quả trước và sau khi triển khai V1"
-              >
-                {/* Vertical Gridlines */}
-                {[0, 25, 50, 75, 100].map((tick) => {
-                  const x = chartLeft + (tick / 100) * chartWidth;
-                  return (
-                    <g key={tick}>
-                      <line
-                        x1={x}
-                        y1={8}
-                        x2={x}
-                        y2={svgHeight - 24}
-                        stroke="#e2e8f0"
-                        strokeDasharray={tick === 0 ? undefined : '3 3'}
-                        strokeWidth={1}
-                      />
-                      <text
-                        x={x}
-                        y={svgHeight - 8}
-                        textAnchor="middle"
-                        fill="#94a3b8"
-                        fontSize="10"
-                        fontWeight="500"
-                      >
-                        {tick}%
-                      </text>
-                    </g>
-                  );
-                })}
-
-                {/* Metric Rows */}
-                {metrics.map((m, idx) => {
-                  const yBase = 16 + idx * rowHeight;
-                  const beforeW = Math.max(8, (m.before / 100) * chartWidth);
-                  const afterW = Math.max(8, (m.after / 100) * chartWidth);
-                  const delta = m.after - m.before;
-
-                  return (
-                    <g key={m.label}>
-                      {/* Metric Label */}
-                      <text
-                        x={chartLeft - 14}
-                        y={yBase + 16}
-                        textAnchor="end"
-                        fill="#334155"
-                        fontSize="12"
-                        fontWeight="600"
-                      >
-                        {m.label}
-                      </text>
-                      <text
-                        x={chartLeft - 14}
-                        y={yBase + 32}
-                        textAnchor="end"
-                        fill="#0284c7"
-                        fontSize="10"
-                        fontWeight="500"
-                      >
-                        +{delta}% cải thiện
-                      </text>
-
-                      {/* Before Bar (Soft Rose Pastel) */}
-                      <rect
-                        x={chartLeft}
-                        y={yBase + 2}
-                        width={beforeW}
-                        height={15}
-                        rx={5}
-                        fill="#fda4af"
-                      />
-                      <text
-                        x={chartLeft + beforeW + 7}
-                        y={yBase + 13}
-                        fill="#64748b"
-                        fontSize="11"
-                        fontWeight="600"
-                      >
-                        {m.before}%
-                      </text>
-
-                      {/* After Bar (Soft Pastel Sky Blue / Mint) */}
-                      <rect
-                        x={chartLeft}
-                        y={yBase + 22}
-                        width={afterW}
-                        height={17}
-                        rx={5}
-                        fill={m.afterColor}
-                      />
-                      <text
-                        x={chartLeft + afterW + 7}
-                        y={yBase + 34}
-                        fill="#0f172a"
-                        fontSize="11"
-                        fontWeight="700"
-                      >
-                        {m.after}%
-                      </text>
-                    </g>
-                  );
-                })}
-              </svg>
-            </div>
-
-            {/* 3 Executive Summary Pills */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              {metrics.map((m) => (
-                <div
-                  key={m.label}
-                  className="rounded-xl bg-[#FAFBFD] border border-slate-200/70 px-4 py-3 flex items-center justify-between gap-2"
-                >
-                  <div>
-                    <div className="text-[11px] text-slate-500">{m.label}</div>
-                    <div className="text-xs font-semibold text-slate-800 mt-0.5">{m.gainText}</div>
-                  </div>
-                  <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 text-xs font-semibold shrink-0">
-                    +{m.after - m.before}%
-                  </span>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-      );
-    }
-
-    if (blockMeta.id === 'before_after') {
-      return (
-        <div
-          key="before_after"
-          data-comment-zone="Khối: So sánh Trước vs Sau"
-          className={`${CARD_CLS} overflow-hidden`}
-        >
-          <div className="flex items-center justify-between px-5 py-3 bg-[#FAFBFD] border-b border-slate-100">
-            <div className="flex items-center gap-2 font-semibold text-slate-800 text-sm">
-              <TrendingUp className="w-4 h-4 text-sky-500" />
-              <span>{blockMeta.title}</span>
-            </div>
-            <CommentPin
-              location={loc}
-              moduleId="ideation"
-              count={commentCount}
-              onOpenComment={onOpenComment}
-            />
-          </div>
-          <div className="p-5 grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="rounded-xl bg-[#FAFBFD] border border-slate-200/70 p-4 space-y-2">
-              <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-rose-50 text-rose-600 text-[11px] font-medium">
-                Hiện trạng (Trước)
-              </span>
-              <p className="text-sm text-slate-700 leading-relaxed">{why.problem}</p>
-            </div>
-            <div className="rounded-xl bg-[#FAFBFD] border border-slate-200/70 p-4 space-y-2">
-              <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[11px] font-medium">
-                Kỳ vọng sau triển khai ({project.version || 'V1.0'})
-              </span>
-              <p className="text-sm text-slate-700 leading-relaxed">{why.goal}</p>
-            </div>
-          </div>
-        </div>
-      );
-    }
-
-    if (blockMeta.id === 'journey') {
-      const steps = [
-        { num: 'Bước 1', title: 'Đầu vào nghiệp vụ', desc: swimlane.user?.[0] || 'Khởi tạo dữ liệu trên hệ thống' },
-        { num: 'Bước 2', title: 'Hệ thống xử lý', desc: swimlane.sys?.[0] || 'Xử lý tự động theo quy tắc nghiệp vụ' },
-        { num: 'Bước 3', title: 'Kết quả nhận được', desc: swimlane.user?.[1] || 'Tra cứu & nghiệm thu kết quả' },
-      ];
-      return (
-        <div
-          key="journey"
-          data-comment-zone="Khối: Hành trình sử dụng"
-          className={`${CARD_CLS} overflow-hidden`}
-        >
-          <div className="flex items-center justify-between px-5 py-3 bg-[#FAFBFD] border-b border-slate-100">
-            <div className="flex items-center gap-2 font-semibold text-slate-800 text-sm">
-              <Compass className="w-4 h-4 text-sky-500" />
-              <span>{blockMeta.title} ({project.dept})</span>
-            </div>
-            <CommentPin
-              location={loc}
-              moduleId="ideation"
-              count={commentCount}
-              onOpenComment={onOpenComment}
-            />
-          </div>
-          <div className="p-5">
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-stretch">
-              {steps.map((st, idx) => (
-                <div key={idx} className="flex items-center gap-3">
-                  <div className="flex-1 h-full rounded-xl bg-[#FAFBFD] border border-slate-200/70 p-4">
-                    <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-sky-50 text-sky-700 text-[11px] font-medium mb-2">
-                      {st.num}
-                    </span>
-                    <div className="text-sm font-semibold text-slate-800 mb-1">{st.title}</div>
-                    <p className="text-xs text-slate-600 leading-relaxed">{st.desc}</p>
-                  </div>
-                  {idx < steps.length - 1 && (
-                    <ArrowRight className="hidden md:block w-4 h-4 text-slate-300 shrink-0" />
-                  )}
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-      );
-    }
-
-    if (blockMeta.id === 'wireframe') {
-      return (
-        <div
-          key="wireframe"
-          data-comment-zone="Khối: Giao diện mẫu (Wireframe)"
-          className={`${CARD_CLS} overflow-hidden`}
-        >
-          <div className="flex items-center justify-between px-5 py-3 bg-[#FAFBFD] border-b border-slate-100">
-            <div className="flex items-center gap-2 font-semibold text-slate-800 text-sm">
-              <Layout className="w-4 h-4 text-sky-500" />
-              <span>{blockMeta.title}</span>
-            </div>
-            <div className="flex items-center gap-2">
-              <input
-                ref={wireframeImgInputRef}
-                type="file"
-                accept="image/*"
-                onChange={handleQuickWireframeImage}
-                className="hidden"
-              />
-              <button
-                type="button"
-                onClick={() => wireframeImgInputRef.current?.click()}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white hover:bg-slate-50 text-slate-600 border border-slate-200/70 text-[11px] font-medium transition-colors cursor-pointer"
-              >
-                <ImageIcon className="w-3 h-3 text-sky-500" />
-                <span>{idea.mockupImage ? 'Thay ảnh UI' : 'Đính kèm ảnh UI'}</span>
-              </button>
-              {idea.mockupImage && (
-                <button
-                  type="button"
-                  onClick={handleRemoveMockupImage}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white hover:bg-rose-50 text-slate-500 hover:text-rose-600 border border-slate-200/70 text-[11px] font-medium transition-colors cursor-pointer"
-                >
-                  <Trash2 className="w-3 h-3" />
-                  <span>Gỡ ảnh</span>
-                </button>
-              )}
-              <CommentPin
-                location={loc}
-                moduleId="ideation"
-                count={commentCount}
-                onOpenComment={onOpenComment}
-              />
-            </div>
-          </div>
-          <div className="p-5">
-            <div className="rounded-xl border border-slate-200/70 overflow-hidden bg-[#FAFBFD]">
-              <div className="flex items-center justify-between px-4 py-2.5 bg-slate-50 border-b border-slate-200/70 text-xs">
-                <div className="flex items-center gap-2">
-                  <span className="flex gap-1.5">
-                    <span className="w-2.5 h-2.5 rounded-full bg-slate-200" />
-                    <span className="w-2.5 h-2.5 rounded-full bg-slate-200" />
-                    <span className="w-2.5 h-2.5 rounded-full bg-slate-200" />
-                  </span>
-                  <span className="font-medium text-slate-700 ml-1.5">{wireframe.title}</span>
-                </div>
-                <span className="px-2.5 py-0.5 rounded-full bg-sky-50 text-sky-700 text-[11px] font-medium">
-                  {idea.mockupImage ? 'Ảnh Mockup UI tải lên' : 'Bản mẫu V1'}
-                </span>
-              </div>
-
-              {idea.mockupImage ? (
-                <div className="p-4 bg-white flex flex-col items-center justify-center">
-                  <img
-                    src={idea.mockupImage}
-                    alt={`Giao diện mẫu ${project.name}`}
-                    className="max-h-[460px] w-auto max-w-full rounded-xl border border-slate-200/70 object-contain shadow-xs"
-                  />
-                </div>
-              ) : (
-                <div className="p-4 grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div className="rounded-xl bg-white border border-slate-200/70 p-4">
-                    <div className="text-xs font-semibold text-slate-800 mb-2 pb-2 border-b border-slate-100">
-                      {wireframe.leftTitle}
-                    </div>
-                    <div className="text-xs text-slate-600 leading-relaxed space-y-1.5">
-                      {renderSafeLines(wireframe.leftBody)}
-                    </div>
-                  </div>
-                  <div className="rounded-xl bg-white border border-slate-200/70 p-4">
-                    <div className="text-xs font-semibold text-slate-800 mb-2 pb-2 border-b border-slate-100">
-                      {wireframe.rightTitle}
-                    </div>
-                    <div className="text-xs text-slate-600 leading-relaxed space-y-1.5">
-                      {renderSafeLines(wireframe.rightBody)}
-                    </div>
-                  </div>
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-      );
-    }
-
-    if (blockMeta.id === 'features') {
-      return (
-        <div
-          key="features"
-          data-comment-zone="Khối: Phạm vi Chức năng V1/V2"
-          className={`${CARD_CLS} overflow-hidden`}
-        >
-          <div className="flex items-center justify-between px-5 py-3 bg-[#FAFBFD] border-b border-slate-100">
-            <div className="flex items-center gap-2 font-semibold text-slate-800 text-sm">
-              <Layers className="w-4 h-4 text-sky-500" />
-              <span>{blockMeta.title}</span>
-            </div>
-            <CommentPin
-              location={loc}
-              moduleId="ideation"
-              count={commentCount}
-              onOpenComment={onOpenComment}
-            />
-          </div>
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="bg-[#FAFBFD] border-b border-slate-100 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                  <th className="py-2.5 px-4 w-20 whitespace-nowrap">Mã</th>
-                  <th className="py-2.5 px-4 min-w-[200px]">Tính năng</th>
-                  <th className="py-2.5 px-4 min-w-[260px]">Tiêu chí đạt (AC)</th>
-                  <th className="py-2.5 px-4 w-24 text-center whitespace-nowrap">Phiên bản</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 text-xs">
-                {scope.length === 0 ? (
-                  <tr>
-                    <td colSpan={4} className="py-6 px-4 text-center text-slate-400">
-                      Chưa có danh sách chức năng.
-                    </td>
-                  </tr>
-                ) : (
-                  scope.map((f) => (
-                    <tr key={f.id} className="hover:bg-slate-50/70 transition-colors">
-                      <td className="py-3 px-4 font-semibold text-sky-700 whitespace-nowrap">{f.id}</td>
-                      <td className="py-3 px-4 font-medium text-slate-800">{f.name}</td>
-                      <td className="py-3 px-4 text-slate-500">{f.ac || 'Theo phạm vi V1'}</td>
-                      <td className="py-3 px-4 text-center whitespace-nowrap">
-                        <span
-                          className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-medium ${
-                            /^v1(\.0)?$/i.test(String(f.ver || '').trim())
-                              ? 'bg-sky-50 text-sky-700'
-                              : 'bg-slate-100 text-slate-600'
-                          }`}
-                        >
-                          {f.ver}
-                        </span>
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      );
-    }
-
-    if (blockMeta.id === 'arch') {
-      return (
-        <div
-          key="arch"
-          data-comment-zone="Khối: Kiến trúc & Dữ liệu"
-          className={`${CARD_CLS} overflow-hidden`}
-        >
-          <div className="flex items-center justify-between px-5 py-3 bg-[#FAFBFD] border-b border-slate-100">
-            <div className="flex items-center gap-2 font-semibold text-slate-800 text-sm">
-              <Database className="w-4 h-4 text-sky-500" />
-              <span>{blockMeta.title} ({project.archStack || 'Web + API + DB'})</span>
-            </div>
-            <CommentPin
-              location={loc}
-              moduleId="ideation"
-              count={commentCount}
-              onOpenComment={onOpenComment}
-            />
-          </div>
-          <div className="p-5 space-y-4">
-            <div className="flex flex-wrap gap-2">
-              {archCore.map((item, idx) => (
-                <span
-                  key={idx}
-                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-sky-50 text-sky-700 text-xs font-medium"
-                >
-                  <Cpu className="w-3.5 h-3.5 text-sky-500" />
-                  {item}
-                </span>
-              ))}
-            </div>
-            {erd.length > 0 && (
-              <div className="pt-3 border-t border-slate-100">
-                <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-2.5">
-                  Cụm bảng dữ liệu chính
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  {erd.map((e, i) => (
-                    <div key={i} className="rounded-xl bg-[#FAFBFD] border border-slate-200/70 px-3.5 py-2.5">
-                      <div className="text-xs font-semibold text-slate-800 font-mono">{e.head}</div>
-                      <div className="text-[11px] text-slate-500 mt-0.5 font-mono space-y-0.5">
-                        {renderSafeLines(e.body)}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
-      );
-    }
-
-    return (
-      <div
-        key="risks"
-        data-comment-zone="Khối: Rủi ro & Điểm cần chốt"
-        className={`${CARD_CLS} overflow-hidden`}
-      >
-        <div className="flex items-center justify-between px-5 py-3 bg-[#FAFBFD] border-b border-slate-100">
-          <div className="flex items-center gap-2 font-semibold text-slate-800 text-sm">
-            <AlertTriangle className="w-4 h-4 text-amber-500" />
-            <span>{blockMeta.title}</span>
-          </div>
-          <CommentPin
-            location={loc}
-            moduleId="ideation"
-            count={commentCount}
-            onOpenComment={onOpenComment}
-          />
-        </div>
-        <div className="p-5">
-          <ul className="space-y-2.5 text-xs text-slate-600 leading-relaxed">
-            <li className="flex items-start gap-2.5">
-              <span className="w-1.5 h-1.5 rounded-full bg-amber-400 mt-1.5 shrink-0" />
-              <span>
-                <strong className="text-slate-800">Mốc bàn giao V1:</strong> {project.deadline || 'Chưa chốt'} (Đầu mối:{' '}
-                <strong className="text-sky-700">{project.techLead}</strong> &{' '}
-                <strong className="text-sky-700">{project.deptLead}</strong>).
-              </span>
-            </li>
-            <li className="flex items-start gap-2.5">
-              <span className="w-1.5 h-1.5 rounded-full bg-amber-400 mt-1.5 shrink-0" />
-              <span>
-                <strong className="text-slate-800">Phạm vi V1:</strong> Các tính năng V2 không chặn bàn giao V1; phát sinh ngoài phạm vi đi qua Change Request.
-              </span>
-            </li>
-            <li className="flex items-start gap-2.5">
-              <span className="w-1.5 h-1.5 rounded-full bg-amber-400 mt-1.5 shrink-0" />
-              <span>
-                <strong className="text-slate-800">Phối hợp UAT:</strong> {project.dept} xác nhận trong 2 ngày và hoàn tất kiểm thử trong 3 ngày sau khi nhận bản Staging.
-              </span>
-            </li>
-          </ul>
-        </div>
-      </div>
-    );
-  };
-
-  return (
-    <div className="space-y-4">
-      {/* Compact Single-Row Header */}
-      <div
-        data-comment-zone="Ý tưởng & Trình bày"
-        className={`${CARD_CLS} px-5 py-3.5 flex flex-wrap items-center justify-between gap-3`}
-      >
-        <div className="flex flex-wrap items-center gap-2 min-w-0">
-          <h2 className="text-base font-bold text-slate-800 tracking-tight">
-            Ý tưởng & Trình bày
-          </h2>
-          <InfoTip text="Tùy biến góc nhìn trình bày theo từng đối tượng, cập nhật tài liệu ý tưởng gốc và tổng hợp góp ý trước khi chuyển sang giai đoạn Thiết kế." />
-          <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-sky-50 text-sky-700 text-[11px] font-medium">
-            v{idea.version}
-          </span>
-          {idea.approved ? (
-            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[11px] font-medium">
-              <CheckCircle2 className="w-3 h-3" />
-              Đã chốt
-            </span>
-          ) : (
-            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-700 text-[11px] font-medium">
-              Đang lấy góp ý
-            </span>
-          )}
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={handleOpenIngestModal}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-sky-500 hover:bg-sky-600 text-white font-medium text-xs transition-colors cursor-pointer"
-          >
-            <FileUp className="w-3.5 h-3.5" />
-            <span>Nạp File Ý tưởng</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setShowFeedbackModal(true)}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white hover:bg-slate-50 text-slate-700 border border-slate-200/80 text-xs font-medium transition-colors cursor-pointer"
-          >
-            <MessageSquarePlus className="w-3.5 h-3.5 text-sky-500" />
-            <span>Gửi góp ý</span>
-          </button>
-          <button
-            type="button"
-            onClick={handleApproveIdea}
-            className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-medium text-xs transition-colors cursor-pointer"
-          >
-            <CheckCircle2 className="w-3.5 h-3.5" />
-            <span>Chốt Ý tưởng</span>
-            <ArrowRight className="w-3.5 h-3.5" />
-          </button>
-        </div>
-      </div>
-
-      {/* Sub-tabs */}
-      <div className="flex flex-wrap items-center gap-1.5">
-        {[
-          { idx: 0, label: `Bản trình bày (v${idea.version})`, icon: Presentation },
-          { idx: 1, label: 'Tài liệu gốc', icon: FileText },
-          { idx: 2, label: `Góp ý (${idea.feedbacks.length})`, icon: MessageSquarePlus },
-        ].map((tab) => {
-          const Icon = tab.icon;
-          const active = activeTab === tab.idx;
-          return (
-            <button
-              key={tab.idx}
-              type="button"
-              onClick={() => setActiveTab(tab.idx)}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-medium border transition-colors cursor-pointer ${
-                active
-                  ? 'bg-sky-50 text-sky-700 border-transparent'
-                  : 'bg-white text-slate-600 border-slate-200/70 hover:bg-slate-50'
-              }`}
-            >
-              <Icon className="w-3.5 h-3.5" />
-              <span>{tab.label}</span>
-            </button>
-          );
-        })}
-      </div>
-
-      {/* TAB 0: Presentation Canvas */}
-      {activeTab === 0 && (
-        <div className="space-y-4">
-          {/* Sleek Single-Line Preset + Block Toggle Toolbar (Hidden in Business-Friendly Mode for dept) */}
-          {role !== 'dept' && (
-            <div
-              data-comment-zone="Thanh tùy biến bản trình bày"
-              className={`${CARD_CLS} px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5`}
-            >
-              <div className="flex flex-wrap items-center gap-1.5">
-                {PRESETS.map((preset) => {
-                  const Icon = preset.icon;
-                  const isActive = idea.preset === preset.id;
-                  return (
-                    <button
-                      key={preset.id}
-                      type="button"
-                      onClick={() => handleSelectPreset(preset)}
-                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium transition-colors cursor-pointer ${
-                        isActive
-                          ? 'bg-sky-500 text-white'
-                          : 'bg-[#FAFBFD] text-slate-600 hover:bg-sky-50 hover:text-sky-700'
-                      }`}
-                    >
-                      <Icon className="w-3.5 h-3.5" />
-                      <span>{preset.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
-
-              <div className="hidden xl:block w-px h-5 bg-slate-200/80" />
-
-              <div className="flex flex-wrap items-center gap-1.5">
-                {BLOCK_CATALOG.map((blk) => {
-                  const isOn = idea.activeBlocks.includes(blk.id);
-                  return (
-                    <button
-                      key={blk.id}
-                      type="button"
-                      onClick={() => handleToggleBlock(blk.id)}
-                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium transition-colors cursor-pointer ${
-                        isOn
-                          ? 'bg-sky-50 text-sky-700'
-                          : 'bg-slate-50 text-slate-400 hover:text-slate-600'
-                      }`}
-                    >
-                      {isOn ? (
-                        <Eye className="w-3 h-3 text-sky-500" />
-                      ) : (
-                        <EyeOff className="w-3 h-3 text-slate-300" />
-                      )}
-                      <span>{blk.label}</span>
-                    </button>
-                  );
-                })}
-                <button
-                  type="button"
-                  onClick={handleResetDefaultBlocks}
-                  title="Khôi phục cấu hình mặc định"
-                  className="inline-flex items-center justify-center w-7 h-7 rounded-full text-slate-400 hover:text-sky-600 hover:bg-sky-50 transition-colors cursor-pointer"
-                >
-                  <RotateCcw className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* Active Blocks */}
-          {idea.activeBlocks.length === 0 ? (
-            <div className={`${CARD_CLS} p-10 text-center space-y-3`}>
-              <p className="text-xs text-slate-500">Chưa chọn khối nội dung nào để hiển thị.</p>
-              <button
-                type="button"
-                onClick={handleResetDefaultBlocks}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-sky-50 text-sky-700 text-xs font-medium hover:bg-sky-100/80 cursor-pointer"
-              >
-                <RotateCcw className="w-3.5 h-3.5" />
-                Hiển thị cấu hình mặc định
-              </button>
-            </div>
-          ) : (
-            <div className="space-y-4">
-              {BLOCK_CATALOG.filter((b) => idea.activeBlocks.includes(b.id)).map((b) => renderBlock(b))}
-            </div>
-          )}
-        </div>
       )}
 
-      {/* TAB 1: Raw Idea Editor */}
-      {activeTab === 1 && (
-        <form
-          onSubmit={handleRebuildFromIdea}
-          data-comment-zone="Tài liệu Ý tưởng gốc"
-          className={`${CARD_CLS} p-5 space-y-4`}
-        >
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5">
-              <h3 className="text-sm font-semibold text-slate-800">
-                Tài liệu Ý tưởng gốc (v{idea.version})
-              </h3>
-              <InfoTip text="Cập nhật mô tả bài toán hoặc ghi chú họp để đồng bộ lại bản trình bày và lưu phiên bản mới." />
-            </div>
-            <span className="text-[11px] font-medium text-slate-400">
-              {rawIdeaText.length} ký tự
-            </span>
-          </div>
-
-          <textarea
-            rows={7}
-            value={rawIdeaText}
-            onChange={(e) => setRawIdeaText(e.target.value)}
-            placeholder="Nhập mô tả bài toán, giải pháp đề xuất và kết quả mong đợi..."
-            className="w-full rounded-xl border border-slate-200 bg-[#FAFBFD] px-4 py-3 text-sm text-slate-700 focus:outline-none focus:border-sky-400 focus:bg-white transition-colors leading-relaxed"
-          />
-
-          <div className="flex items-center justify-end gap-3">
-            <button
-              type="submit"
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-sky-500 hover:bg-sky-600 text-white text-xs font-medium transition-colors cursor-pointer"
-            >
-              <RefreshCw className="w-3.5 h-3.5" />
-              <span>Lưu phiên bản v{Math.floor(idea.version || 1) + 1}</span>
-            </button>
-          </div>
-        </form>
-      )}
-
-      {/* TAB 2: Feedback & Synthesis */}
-      {activeTab === 2 && (
-        <div className="space-y-4">
-          {/* Neutral Summary Card */}
-          <div
-            data-comment-zone="Tổng hợp góp ý Ý tưởng"
-            className={`${CARD_CLS} p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3`}
-          >
-            <div className="flex items-start gap-3">
-              <div className="w-8 h-8 rounded-xl bg-sky-50 flex items-center justify-center shrink-0">
-                <MessageSquarePlus className="w-4 h-4 text-sky-600" />
-              </div>
-              <div className="space-y-1">
-                <div className="flex items-center gap-2">
-                  <span className="text-xs font-semibold text-slate-800">Tóm tắt góp ý</span>
-                  <span className="px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 text-[10px] font-medium">
-                    {idea.feedbacks.length} ý kiến
-                  </span>
-                </div>
-                <p className="text-xs text-slate-600 leading-relaxed">{idea.aiSummary}</p>
-              </div>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => setShowFeedbackModal(true)}
-              className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-sky-500 hover:bg-sky-600 text-white text-xs font-medium transition-colors cursor-pointer shrink-0"
-            >
-              <Send className="w-3.5 h-3.5" />
-              <span>Gửi góp ý</span>
-            </button>
-          </div>
-
-          {/* Feedback List */}
+      {/* TAB 3: GÓP Ý & CHỐT — Stakeholder Feedbacks + Approval Status & History */}
+      {activeTab === 3 && (
+        <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
+          {/* Left (8 cols): Feedback List */}
           <div
             data-comment-zone="Danh sách góp ý Ý tưởng"
-            className={`${CARD_CLS} divide-y divide-slate-100 overflow-hidden`}
+            className={`xl:col-span-8 ${CARD_CLS} overflow-hidden`}
           >
-            {idea.feedbacks.length === 0 ? (
-              <div className="p-8 text-center text-xs text-slate-400">
-                Chưa có góp ý nào cho bản trình bày này.
+            <div className="flex items-center justify-between px-5 py-3 bg-[#FAFBFD] border-b border-slate-100">
+              <div className="flex items-center gap-2 font-semibold text-slate-800 text-sm">
+                <MessageSquare className="w-4 h-4 text-[#2563EB]" />
+                <span>Góp ý từ các bên liên quan ({idea.feedbacks.length})</span>
               </div>
-            ) : (
-              idea.feedbacks.map((fb, idx) => (
-                <div key={idx} className="p-4 hover:bg-slate-50/60 transition-colors">
-                  <div className="flex items-center justify-between gap-2 mb-1">
-                    <span className="text-xs font-semibold text-slate-800">{fb.author}</span>
-                    <span className="text-[11px] text-slate-400">{fb.time}</span>
-                  </div>
-                  <p className="text-xs text-slate-600 leading-relaxed">{fb.text}</p>
+              <button
+                type="button"
+                onClick={() => setShowFeedbackModal(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#2563EB] hover:bg-[#1d4ed8] text-white text-xs font-semibold transition-colors cursor-pointer"
+              >
+                <MessageSquarePlus className="w-3.5 h-3.5" />
+                <span>Thêm góp ý</span>
+              </button>
+            </div>
+
+            <div className="divide-y divide-slate-100">
+              {idea.feedbacks.length === 0 ? (
+                <div className="p-10 text-center text-xs text-slate-400">
+                  Chưa có góp ý nào cho ý tưởng này.
                 </div>
-              ))
-            )}
+              ) : (
+                idea.feedbacks.map((fb, idx) => (
+                  <div key={idx} className="px-5 py-4 hover:bg-[#FAFBFD] transition-colors">
+                    <div className="flex items-center justify-between gap-2 mb-1">
+                      <span className="text-xs font-bold text-slate-800">{fb.author}</span>
+                      <span className="text-[11px] text-slate-400">{fb.time}</span>
+                    </div>
+                    <p className="text-xs text-slate-600 leading-relaxed">{fb.text}</p>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+
+          {/* Right (4 cols): Approval Status & History */}
+          <div className="xl:col-span-4 space-y-4">
+            <div className={`${CARD_CLS} p-5 space-y-4`}>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                  Trạng thái phê duyệt
+                </span>
+                {idea.approved ? (
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[11px] font-semibold">
+                    <CheckCircle2 className="w-3 h-3" />
+                    Đã chốt v{idea.version}
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-700 text-[11px] font-semibold">
+                    Đang lấy góp ý
+                  </span>
+                )}
+              </div>
+
+              <div className="rounded-xl bg-[#F2F7FF] p-3.5 text-xs text-slate-600 leading-relaxed">
+                {idea.aiSummary}
+              </div>
+
+              {!idea.approved && (
+                <button
+                  type="button"
+                  onClick={handleApproveIdea}
+                  className="w-full inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#2563EB] hover:bg-[#1d4ed8] text-white text-xs font-semibold transition-colors cursor-pointer"
+                >
+                  <CheckCircle2 className="w-4 h-4" />
+                  <span>Chốt Ý tưởng & Sang Thiết kế</span>
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+              )}
+            </div>
+
+            <div className={`${CARD_CLS} p-5 space-y-3`}>
+              <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-500">
+                <Clock className="w-3.5 h-3.5 text-[#2563EB]" />
+                <span>Lịch sử cập nhật</span>
+              </div>
+              {approvalLogs.length === 0 ? (
+                <p className="text-xs text-slate-400">Chưa có lịch sử phê duyệt.</p>
+              ) : (
+                <ul className="space-y-2">
+                  {approvalLogs.map((log, i) => (
+                    <li
+                      key={i}
+                      className="text-[11.5px] text-slate-600 leading-relaxed pl-3 border-l-2 border-[#DBEAFE]"
+                    >
+                      {log}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
           </div>
         </div>
       )}
@@ -1526,7 +1449,7 @@ export default function IdeationStudio({
           >
             <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100">
               <div>
-                <h3 className="text-sm font-semibold text-slate-800">Gửi góp ý cho bản trình bày</h3>
+                <h3 className="text-sm font-semibold text-slate-800">Gửi góp ý cho ý tưởng</h3>
                 <p className="text-[11px] text-slate-400 mt-0.5">
                   Người gửi: {getRoleAuthorLabel(role, project, currentUser)}
                 </p>
@@ -1548,7 +1471,7 @@ export default function IdeationStudio({
                 value={feedbackInput}
                 onChange={(e) => setFeedbackInput(e.target.value)}
                 placeholder="Nhập ý kiến cần điều chỉnh về phạm vi, giao diện mẫu hoặc quy trình..."
-                className="w-full rounded-xl border border-slate-200 bg-[#FAFBFD] px-3.5 py-2.5 text-sm text-slate-800 focus:outline-none focus:border-sky-400 focus:bg-white transition-colors leading-relaxed"
+                className="w-full rounded-xl border border-slate-200 bg-[#FAFBFD] px-3.5 py-2.5 text-sm text-slate-800 focus:outline-none focus:border-[#2563EB] focus:bg-white transition-colors leading-relaxed"
               />
             </div>
 
@@ -1562,7 +1485,7 @@ export default function IdeationStudio({
               </button>
               <button
                 type="submit"
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-sky-500 hover:bg-sky-600 text-white text-xs font-medium transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#2563EB] hover:bg-[#1d4ed8] text-white text-xs font-semibold transition-colors cursor-pointer"
               >
                 <Send className="w-3.5 h-3.5" />
                 <span>Gửi góp ý</span>
@@ -1572,7 +1495,7 @@ export default function IdeationStudio({
         </div>
       )}
 
-      {/* Floating Modal: Nạp File Ý tưởng (AI Phân tích & Tự dựng Bản Trình bày) */}
+      {/* Floating Modal: Nạp File Ý tưởng (AI Phân tích & Trích xuất) */}
       {showIngestModal && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/35 backdrop-blur-[2px] p-4"
@@ -1583,18 +1506,17 @@ export default function IdeationStudio({
             onClick={(e) => e.stopPropagation()}
             className="bg-white border border-slate-200/70 rounded-2xl shadow-xl w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden"
           >
-            {/* Modal Header */}
             <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100 shrink-0">
               <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-xl bg-sky-50 flex items-center justify-center shrink-0">
-                  <Sparkles className="w-4 h-4 text-sky-600" />
+                <div className="w-8 h-8 rounded-xl bg-[#E0EEFF] flex items-center justify-center shrink-0">
+                  <Sparkles className="w-4 h-4 text-[#2563EB]" />
                 </div>
                 <div>
                   <h3 className="text-sm font-semibold text-slate-800">
                     Nạp File Ý tưởng (AI Phân tích & Trình bày)
                   </h3>
                   <p className="text-[11px] text-slate-400 mt-0.5">
-                    Tải file mô tả (.md, .txt) và ảnh giao diện mẫu để AI tự động trích xuất yêu cầu & dựng bản trình bày.
+                    Tải file mô tả (.md, .txt) và ảnh giao diện mẫu để AI tự động trích xuất yêu cầu.
                   </p>
                 </div>
               </div>
@@ -1607,9 +1529,7 @@ export default function IdeationStudio({
               </button>
             </div>
 
-            {/* Modal Body */}
             <div className="p-6 space-y-5 overflow-y-auto">
-              {/* Step 1: Upload .md / .txt file + Preview/Edit Textarea */}
               <div className="space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <label className="text-xs font-semibold text-slate-700">
@@ -1617,21 +1537,21 @@ export default function IdeationStudio({
                   </label>
                   <div className="flex items-center gap-2">
                     {ingestFileName && (
-                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-sky-50 text-sky-700 text-[11px] font-medium">
+                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#E0EEFF] text-[#2563EB] text-[11px] font-medium">
                         <FileText className="w-3 h-3" />
                         <span className="max-w-[180px] truncate">{ingestFileName}</span>
                         <button
                           type="button"
                           onClick={() => setIngestFileName('')}
-                          className="ml-0.5 text-sky-500 hover:text-sky-700 cursor-pointer"
+                          className="ml-0.5 text-[#2563EB] hover:text-[#1D4ED8] cursor-pointer"
                           title="Bỏ tên file"
                         >
                           <X className="w-3 h-3" />
                         </button>
                       </span>
                     )}
-                    <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#FAFBFD] hover:bg-sky-50 text-slate-700 hover:text-sky-700 border border-slate-200/70 text-xs font-medium transition-colors cursor-pointer">
-                      <Upload className="w-3.5 h-3.5 text-sky-500" />
+                    <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#FAFBFD] hover:bg-[#F2F7FF] text-slate-700 hover:text-[#2563EB] border border-slate-200/70 text-xs font-medium transition-colors cursor-pointer">
+                      <Upload className="w-3.5 h-3.5 text-[#2563EB]" />
                       <span>Chọn file .md / .txt</span>
                       <input
                         type="file"
@@ -1648,17 +1568,16 @@ export default function IdeationStudio({
                   value={ingestText}
                   onChange={(e) => setIngestText(e.target.value)}
                   placeholder={
-                    '# Vấn đề hiện tại\nQuy trình đang xử lý thủ công bằng Excel, tốn nhiều thời gian tổng hợp...\n\n# Yêu cầu tính năng\n- Tự động đồng bộ dữ liệu theo thời gian thực\n- Phân quyền duyệt theo từng phòng ban\n- Xuất báo cáo tổng hợp chỉ với 1 chạm'
+                    '# Vấn đề hiện tại\nQuy trình đang xử lý thủ công bằng Excel...\n\n# Yêu cầu tính năng\n- Tự động đồng bộ dữ liệu theo thời gian thực\n- Phân quyền duyệt theo từng phòng ban'
                   }
-                  className="w-full rounded-xl border border-slate-200 bg-[#FAFBFD] px-3.5 py-2.5 text-xs text-slate-700 focus:outline-none focus:border-sky-400 focus:bg-white transition-colors leading-relaxed font-mono"
+                  className="w-full rounded-xl border border-slate-200 bg-[#FAFBFD] px-3.5 py-2.5 text-xs text-slate-700 focus:outline-none focus:border-[#2563EB] focus:bg-white transition-colors leading-relaxed font-mono"
                 />
                 <div className="flex items-center justify-between text-[11px] text-slate-400">
-                  <span>Mẹo: Dùng gạch đầu dòng (-, *, 1.) để AI tách từng yêu cầu nghiệp vụ chính xác nhất.</span>
+                  <span>Mẹo: Dùng gạch đầu dòng (-, *, 1.) để AI tách từng yêu cầu nghiệp vụ.</span>
                   <span>{ingestText.length} ký tự</span>
                 </div>
               </div>
 
-              {/* Step 2: Optional UI Mockup Image Upload */}
               <div className="space-y-2.5 pt-2 border-t border-slate-100">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
@@ -1666,7 +1585,7 @@ export default function IdeationStudio({
                       2. Ảnh giao diện mẫu / UI Mockup (tùy chọn)
                     </label>
                     <p className="text-[11px] text-slate-400">
-                      Nhúng trực tiếp vào khối Giao diện mẫu (Wireframe) trên bản trình bày.
+                      Hiển thị trực tiếp trong Tab Minh họa & Sơ đồ.
                     </p>
                   </div>
                   <div className="flex items-center gap-2">
@@ -1683,8 +1602,8 @@ export default function IdeationStudio({
                         <span>Gỡ ảnh</span>
                       </button>
                     )}
-                    <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#FAFBFD] hover:bg-sky-50 text-slate-700 hover:text-sky-700 border border-slate-200/70 text-xs font-medium transition-colors cursor-pointer">
-                      <ImageIcon className="w-3.5 h-3.5 text-sky-500" />
+                    <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#FAFBFD] hover:bg-[#F2F7FF] text-slate-700 hover:text-[#2563EB] border border-slate-200/70 text-xs font-medium transition-colors cursor-pointer">
+                      <ImageIcon className="w-3.5 h-3.5 text-[#2563EB]" />
                       <span>{ingestMockupImage ? 'Đổi ảnh UI' : 'Tải ảnh giao diện'}</span>
                       <input
                         type="file"
@@ -1708,7 +1627,7 @@ export default function IdeationStudio({
                         {ingestMockupName || 'Ảnh giao diện mẫu đã nạp'}
                       </div>
                       <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-medium">
-                        Sẵn sàng nhúng vào khối Wireframe
+                        Sẵn sàng hiển thị
                       </span>
                     </div>
                   </div>
@@ -1720,10 +1639,9 @@ export default function IdeationStudio({
               </div>
             </div>
 
-            {/* Modal Footer */}
             <div className="flex items-center justify-between gap-3 px-6 py-4 bg-[#FAFBFD] border-t border-slate-100 shrink-0">
               <span className="text-[11px] text-slate-400">
-                Phiên bản mới sẽ được lưu là <strong className="text-slate-600">v{Math.floor(idea.version || 1) + 1}</strong>
+                Phiên bản mới: <strong className="text-slate-600">v{Math.floor(idea.version || 1) + 1}</strong>
               </span>
               <div className="flex items-center gap-2">
                 <button
@@ -1735,10 +1653,10 @@ export default function IdeationStudio({
                 </button>
                 <button
                   type="submit"
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-sky-500 hover:bg-sky-600 text-white text-xs font-medium transition-colors cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#2563EB] hover:bg-[#1d4ed8] text-white text-xs font-semibold transition-colors cursor-pointer"
                 >
-                  <Sparkles className="w-3.5 h-3.5" />
-                  <span>AI Phân tích & Tự dựng Bản Trình bày</span>
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  <span>AI Phân tích & Cập nhật</span>
                 </button>
               </div>
             </div>

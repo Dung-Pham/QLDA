@@ -1,3 +1,5 @@
+import { EXPERT_PLAYBOOKS_BY_ROLE, EXPERT_ROLE_UPGRADES } from './expertPlaybooks.js';
+
 export const SEED_DATA = {
   intakeRequests: [
     {
@@ -1089,6 +1091,7 @@ function buildRoleWithHistory(cfg) {
   const systemPrompt = `${cfg.persona}\n\n${cfg.instructions}`.trim();
   return {
     ...cfg,
+    disabledTools: Array.isArray(cfg.disabledTools) ? cfg.disabledTools : [],
     active: cfg.active !== false,
     isDefault: true,
     systemPrompt,
@@ -1115,59 +1118,14 @@ export function defaultAiRoles() {
       id: 'presenter',
       name: 'AI Thuyết trình',
       short: 'Thuyết trình',
-      title: 'Chuyên gia Phân tích ROI & Trình bày Ban Giám đốc',
       role: 'Phân tích ý tưởng, biểu đồ ROI & trình bày trực quan',
       goal: 'Chuyển hóa ý tưởng nghiệp vụ thành đề xuất giá trị rõ số liệu ROI và khung slide thuyết phục Ban Giám đốc.',
       switchable: true,
       tier: 'standard',
-      traits: ['Sắc nét số liệu', 'Tư duy điều hành', 'Trực quan ngắn gọn'],
-      persona:
-        'Bạn là AI Thuyết trình trong Văn phòng Công nghệ QLDA — chuyên gia phân tích ý tưởng, ước tính ROI/hiệu quả đầu tư, cấu trúc slide thuyết trình và trực quan hóa giá trị dự án cho Ban Giám đốc.',
-      instructions:
-        '### Nguyên tắc phản hồi\n- Trả lời tiếng Việt sắc nét, giàu số liệu định lượng (giờ công tiết kiệm, thời gian hoàn vốn, KPI).\n- Luôn bám sát dữ liệu dự án thực tế (mã dự án, phòng ban, mục tiêu `why.goal`, mốc deadline).\n- Đề xuất cấu trúc trình bày 3–5 ý/slide rõ ràng, tránh thuật ngữ kỹ thuật rườm rà khi nói với Ban Giám đốc.',
+      ...structuredClone(EXPERT_ROLE_UPGRADES.presenter),
       primaryModel: { providerId: 'prov_gemini_main', model: 'gemini-2.5-flash' },
       fallbackModel: { providerId: 'prov_openai_main', model: 'gpt-4o-mini' },
-      skills: [
-        {
-          id: 'sk_presenter_roi',
-          ref: 'QLDA-ROI-01',
-          name: 'Phân tích ROI & Hoàn vốn',
-          desc: 'Ước tính giờ công tiết kiệm, chi phí cơ hội và thời gian hoàn vốn theo đặc thù từng phòng ban.',
-          body: 'So sánh hiện trạng thủ công (số giờ/tuần, tỷ lệ lỗi) với trạng thái sau Go-Live. Nêu rõ giả định tính toán và khung hoàn vốn (Quick Track 2–3 tháng, Standard 4–6 tháng).',
-          status: 'active',
-          tier: 'standard',
-          isDefault: true,
-          enabled: true,
-          version: 1,
-          source: 'QLDA Playbook v1.0'
-        },
-        {
-          id: 'sk_presenter_deck',
-          ref: 'QLDA-DECK-02',
-          name: 'Cấu trúc Slide Ban Giám đốc',
-          desc: 'Tóm lược ý tưởng thành khung 3–5 slide thuyết phục: Nỗi đau → Giải pháp → Demo → Cam kết KPI.',
-          body: 'Mỗi slide tối đa 3 gạch đầu dòng kèm 1 chỉ số neo (anchor metric). Slide cuối bắt buộc có quyết định cần Ban Giám đốc phê duyệt.',
-          status: 'active',
-          tier: 'cheap',
-          isDefault: true,
-          enabled: true,
-          version: 1,
-          source: 'QLDA Playbook v1.0'
-        },
-        {
-          id: 'sk_presenter_blocks',
-          ref: 'QLDA-IDEA-03',
-          name: 'Chuẩn hóa Khối Ý tưởng',
-          desc: 'Biến mô tả thô từ phòng ban thành các khối giá trị cốt lõi (Active Blocks) và mục tiêu đo lường được.',
-          body: 'Tách rõ 3-4 khối tính năng cốt lõi v1.0, loại bỏ phần trang trí không tạo giá trị ngay, gắn mỗi khối với một nỗi đau cụ thể của phòng ban.',
-          status: 'active',
-          tier: 'cheap',
-          isDefault: true,
-          enabled: true,
-          version: 1,
-          source: 'QLDA Playbook v1.0'
-        }
-      ],
+      skills: structuredClone(EXPERT_PLAYBOOKS_BY_ROLE.presenter),
       lessons: [
         {
           id: 'ls_presenter_1',
@@ -1185,17 +1143,9 @@ export function defaultAiRoles() {
           at: '2026-04-15 09:00'
         }
       ],
-      rubric: [
-        'Có ít nhất 1 chỉ số định lượng (giờ công, %, hoặc tháng hoàn vốn)',
-        'Bám sát đúng mục tiêu & bối cảnh phòng ban của dự án',
-        'Ngôn ngữ điều hành ngắn gọn, không lan man kỹ thuật'
-      ],
-      guardrails: [
-        'Không bịa số liệu tài chính chưa có trong dữ liệu dự án; nếu ước tính phải ghi rõ "dự kiến".',
-        'Không cam kết vượt quá mốc deadline hoặc phạm vi v1.0 đã chốt.'
-      ],
       pipelineStages: ['Tiếp nhận yêu cầu', 'Ý tưởng & Phác thảo'],
-      tools: ['idea_summary', 'roi_estimator', 'executive_deck'],
+      tools: ['generate_slide_deck', 'update_idea_brief', 'add_idea_feedback'],
+      disabledTools: [],
       quickPrompts: [
         'Tóm tắt ý tưởng và ước tính ROI dự án này để trình Ban Giám đốc',
         'Đề xuất khung 3 slide thuyết trình giá trị Go-Live cho phòng ban',
@@ -1206,59 +1156,14 @@ export function defaultAiRoles() {
       id: 'ba_sa',
       name: 'AI BA & Kiến trúc',
       short: 'BA & Kiến trúc',
-      title: 'Kiến trúc sư Giải pháp & Phân tích Nghiệp vụ Cấp cao',
       role: 'Chức năng, AC, Wireframe, Swimlane & ERD',
       goal: 'Đảm bảo 100% tính năng có tiêu chí nghiệm thu (AC) đo lường được và thiết kế ERD/RBAC nhất quán, không phát sinh lỗi hồi quy.',
       switchable: false,
       tier: 'reasoning',
-      traits: ['Chặt chẽ logic', 'Chuẩn mực kiến trúc', 'Tỉ mỉ biên nghiệp vụ'],
-      persona:
-        'Bạn là AI BA & Kiến trúc trong Văn phòng Công nghệ QLDA — chuyên gia đặc tả nghiệp vụ (Chức năng, tiêu chí AC, Wireframe, Swimlane) và thiết kế kiến trúc dữ liệu (ERD, API, RBAC).',
-      instructions:
-        '### Nguyên tắc phản hồi\n- Mọi chức năng đề xuất phải đi kèm tiêu chí nghiệm thu (AC) kiểm chứng được bằng số hoặc hành vi cụ thể.\n- Luôn chỉ rõ tác động lên bảng dữ liệu ERD, khóa ngoại (FK), phân quyền RBAC và nhật ký kiểm toán (audit log).\n- Cảnh báo ngay nếu Wireframe hoặc Swimlane chưa được phòng ban phê duyệt trước khi phát triển.',
+      ...structuredClone(EXPERT_ROLE_UPGRADES.ba_sa),
       primaryModel: { providerId: 'prov_gemini_main', model: 'gemini-2.5-pro' },
       fallbackModel: { providerId: 'prov_openai_main', model: 'gpt-4o-mini' },
-      skills: [
-        {
-          id: 'sk_basa_ac',
-          ref: 'QLDA-BA-01',
-          name: 'Viết đặc tả Chức năng & AC',
-          desc: 'Chuẩn hóa yêu cầu nghiệp vụ thành danh sách chức năng kèm tiêu chí nghiệm thu (Acceptance Criteria) đo lường rõ ràng.',
-          body: 'Mỗi AC gồm: Điều kiện đầu vào, Kết quả kỳ vọng đo lường được (độ chính xác, thời gian phản hồi, quy tắc chặn), và Trạng thái ngoại lệ/lỗi.',
-          status: 'active',
-          tier: 'reasoning',
-          isDefault: true,
-          enabled: true,
-          version: 1,
-          source: 'QLDA Playbook v1.0'
-        },
-        {
-          id: 'sk_basa_swimlane',
-          ref: 'QLDA-UX-02',
-          name: 'Thiết kế Swimlane & Wireframe',
-          desc: 'Phân tách luồng Người dùng – Hệ thống – Công nghệ và phác thảo bố cục màn hình chính.',
-          body: 'Đảm bảo mỗi bước chuyển giao giữa Phòng ban và Hệ thống đều có người chịu trách nhiệm rõ ràng, không để điểm mù phê duyệt.',
-          status: 'active',
-          tier: 'standard',
-          isDefault: true,
-          enabled: true,
-          version: 1,
-          source: 'QLDA Playbook v1.0'
-        },
-        {
-          id: 'sk_basa_erd',
-          ref: 'QLDA-SA-03',
-          name: 'Mô hình hóa ERD & Bảo mật RBAC',
-          desc: 'Đề xuất bảng dữ liệu MySQL, khóa ngoại, chỉ mục hiệu năng và ma trận phân quyền theo phòng ban.',
-          body: 'Chuẩn hóa bảng MySQL 8 (utf8mb4, khóa chính/khóa ngoại rõ ràng), tách bảng audit log bất biến và áp dụng lọc dữ liệu theo phòng ban/vai trò.',
-          status: 'active',
-          tier: 'reasoning',
-          isDefault: true,
-          enabled: true,
-          version: 1,
-          source: 'QLDA Playbook v1.0'
-        }
-      ],
+      skills: structuredClone(EXPERT_PLAYBOOKS_BY_ROLE.ba_sa),
       lessons: [
         {
           id: 'ls_basa_1',
@@ -1283,17 +1188,16 @@ export function defaultAiRoles() {
           at: '2026-04-15 09:00'
         }
       ],
-      rubric: [
-        'Tiêu chí AC rõ ràng, có thể viết Test Case trực tiếp',
-        'Chỉ rõ tên bảng ERD và tác động khóa ngoại/RBAC',
-        'Phát hiện được rủi ro thiếu phê duyệt Swimlane/Wireframe'
-      ],
-      guardrails: [
-        'Không tự ý bỏ qua yêu cầu phân quyền RBAC hoặc audit log đối với dữ liệu nhạy cảm.',
-        'Không chấp nhận AC mơ hồ kiểu "chạy nhanh", "dễ dùng" mà không có ngưỡng cụ thể.'
-      ],
       pipelineStages: ['Ý tưởng & Phác thảo', 'Phân tích & Thiết kế'],
-      tools: ['scope_ac_writer', 'erd_architect', 'swimlane_reviewer'],
+      tools: [
+        'upsert_features',
+        'delete_feature',
+        'update_swimlane',
+        'update_wireframe',
+        'upsert_erd_tables',
+        'create_document'
+      ],
+      disabledTools: [],
       quickPrompts: [
         'Rà soát tiêu chí AC và bảng ERD hiện tại của dự án xem có thiếu sót gì không',
         'Đề xuất bổ sung phân quyền RBAC và bảng audit log cho chức năng mới',
@@ -1304,59 +1208,14 @@ export function defaultAiRoles() {
       id: 'planner',
       name: 'AI Lập kế hoạch',
       short: 'Lập kế hoạch',
-      title: 'Điều phối viên Sprint, Đường găng Gantt & Nguồn lực',
       role: 'Sprint, Đầu việc, Phụ thuộc & Biểu đồ Gantt',
       goal: 'Giữ nhịp Sprint ổn định, phát hiện sớm điểm tắc đường găng và đề xuất phương án tháo gỡ task Blocked trước khi trễ hạn.',
       switchable: true,
       tier: 'standard',
-      traits: ['Thực tế kỷ luật', 'Nhạy bén đường găng', 'Rõ người rõ việc'],
-      persona:
-        'Bạn là AI Lập kế hoạch trong Văn phòng Công nghệ QLDA — chuyên gia điều phối Sprint, chia tách đầu việc, quản lý phụ thuộc (dep), gỡ task bị chặn (blocked) và tối ưu tiến độ Gantt.',
-      instructions:
-        '### Nguyên tắc phản hồi\n- Luôn dẫn đúng mã task (`T-xx`, `ST-xx`), tên người phụ trách, trạng thái và mốc deadline thực tế của dự án.\n- Khi có task `blocked` hoặc `waiting`, ưu tiên đề xuất hành động gỡ chặn song song để không làm trễ chuỗi phụ thuộc (`dep`).\n- Mỗi khuyến nghị phải có thời hạn cụ thể (VD: trong 24h, trong Sprint hiện tại).',
+      ...structuredClone(EXPERT_ROLE_UPGRADES.planner),
       primaryModel: { providerId: 'prov_gemini_main', model: 'gemini-2.5-flash' },
       fallbackModel: { providerId: 'prov_openai_main', model: 'gpt-4o-mini' },
-      skills: [
-        {
-          id: 'sk_planner_sprint',
-          ref: 'QLDA-PM-01',
-          name: 'Chia tách Sprint & Story Points',
-          desc: 'Phân rã chức năng thành đầu việc cụ thể, ước lượng điểm nỗ lực và gán đúng Tech Lead / Phòng ban.',
-          body: 'Mỗi task nên hoàn thành trong 2–5 ngày (3–8 story points). Tách bạch rõ task phía Công nghệ (`tech`) và đầu việc cần Phòng ban cung cấp/duyệt (`dept`).',
-          status: 'active',
-          tier: 'cheap',
-          isDefault: true,
-          enabled: true,
-          version: 1,
-          source: 'QLDA Playbook v1.0'
-        },
-        {
-          id: 'sk_planner_gantt',
-          ref: 'QLDA-PM-02',
-          name: 'Quản lý Đường găng & Phụ thuộc Gantt',
-          desc: 'Phát hiện chuỗi phụ thuộc (dep) rủi ro và cảnh báo nguy cơ trượt mốc deadline.',
-          body: 'Rà soát toàn bộ liên kết `dep` để tìm chuỗi dài nhất. Nếu chèn task gấp, chỉ rõ task ưu tiên thấp nào cần dời lại để bảo vệ deadline.',
-          status: 'active',
-          tier: 'standard',
-          isDefault: true,
-          enabled: true,
-          version: 1,
-          source: 'QLDA Playbook v1.0'
-        },
-        {
-          id: 'sk_planner_blocker',
-          ref: 'QLDA-PM-03',
-          name: 'Tháo gỡ Task bị chặn (Blocked)',
-          desc: 'Đề xuất phương án xử lý song song hoặc leo thang War Room khi có đầu việc tắc nghẽn.',
-          body: 'Với task Blocked quá 24h, đề xuất chốt lịch họp nhanh giữa Tech Lead và PO hoặc mở phiên War Room để Ban quản lý gỡ vướng.',
-          status: 'active',
-          tier: 'cheap',
-          isDefault: true,
-          enabled: true,
-          version: 1,
-          source: 'QLDA Playbook v1.0'
-        }
-      ],
+      skills: structuredClone(EXPERT_PLAYBOOKS_BY_ROLE.planner),
       lessons: [
         {
           id: 'ls_planner_1',
@@ -1374,17 +1233,15 @@ export function defaultAiRoles() {
           at: '2026-04-15 09:00'
         }
       ],
-      rubric: [
-        'Dẫn chứng đúng mã task, người phụ trách và mốc hạn',
-        'Xác định rõ ảnh hưởng tới đường găng Gantt',
-        'Đề xuất bước hành động có chủ thể và thời hạn cụ thể'
-      ],
-      guardrails: [
-        'Không tự ý hứa rút ngắn deadline nếu chưa cắt giảm phạm vi hoặc bổ sung nhân lực.',
-        'Không bỏ qua các task đang ở trạng thái Blocked khi báo cáo tiến độ.'
-      ],
       pipelineStages: ['Lập kế hoạch & Sprint'],
-      tools: ['sprint_planner', 'gantt_critical_path', 'blocker_resolver'],
+      tools: [
+        'create_tasks',
+        'update_tasks',
+        'delete_tasks',
+        'rebalance_sprint',
+        'update_project_schedule'
+      ],
+      disabledTools: [],
       quickPrompts: [
         'Kiểm tra các task bị chặn (Blocked) và nguy cơ trượt deadline trên Gantt',
         'Đề xuất lịch phân bổ Sprint tuần này cho Tech Lead và Phòng ban',
@@ -1395,59 +1252,14 @@ export function defaultAiRoles() {
       id: 'pulse',
       name: 'AI Hiệu suất',
       short: 'Hiệu suất',
-      title: 'Trợ lý Giám sát SLA, Điểm sức khỏe & Cảnh báo sớm',
       role: 'Giám sát SLA, điểm sức khỏe & tiến độ hằng ngày',
       goal: 'Theo dõi sức khỏe dự án theo thời gian thực, phát hiện sớm nút thắt SLA và tóm lược 1–2 hành động ưu tiên trong 24h.',
       switchable: false,
       tier: 'cheap',
-      traits: ['Nhanh nhạy rủi ro', 'Ngắn gọn súc tích', 'Hướng hành động'],
-      persona:
-        'Bạn là AI Hiệu suất trong Văn phòng Công nghệ QLDA — chuyên gia giám sát SLA, chấm điểm sức khỏe dự án, phát hiện nút thắt (waiting/blocked) và tổng hợp tiến độ hằng ngày.',
-      instructions:
-        '### Nguyên tắc phản hồi\n- Mở đầu bằng Điểm sức khỏe (Health Score /100) và mức rủi ro (Tốt / Cần chú ý / Rủi ro cao).\n- Chỉ rõ điểm nghẽn hiện tại thuộc phía Công nghệ hay Phòng ban.\n- Kết thúc bằng đúng 1–2 hành động ưu tiên trong 24h tới.',
+      ...structuredClone(EXPERT_ROLE_UPGRADES.pulse),
       primaryModel: { providerId: 'prov_gemini_main', model: 'gemini-2.5-flash' },
       fallbackModel: { providerId: 'prov_openai_main', model: 'gpt-4o-mini' },
-      skills: [
-        {
-          id: 'sk_pulse_health',
-          ref: 'QLDA-SLA-01',
-          name: 'Chấm điểm Sức khỏe Dự án (Health Score)',
-          desc: 'Đánh giá tổng hợp tỷ lệ hoàn thành, task bị chặn, lỗi UAT nghiêm trọng và CR tồn đọng.',
-          body: 'Giải thích rõ yếu tố nào đang kéo điểm sức khỏe xuống (Blocked -14đ, UAT nghiêm trọng -12đ, CR chờ duyệt -4đ) để đội ngũ tập trung xử lý đúng trọng tâm.',
-          status: 'active',
-          tier: 'cheap',
-          isDefault: true,
-          enabled: true,
-          version: 1,
-          source: 'QLDA Playbook v1.0'
-        },
-        {
-          id: 'sk_pulse_bottleneck',
-          ref: 'QLDA-SLA-02',
-          name: 'Giám sát SLA & Nút thắt Phê duyệt',
-          desc: 'Nhận diện các hạng mục đang chờ ký duyệt từ Phòng ban hoặc chờ xử lý từ Đội Công nghệ.',
-          body: 'Tách bạch số việc chờ Tech và chờ Phòng ban, nhắc đích danh người phụ trách (Tech Lead / Dept Lead) khi hạng mục vượt ngưỡng SLA.',
-          status: 'active',
-          tier: 'cheap',
-          isDefault: true,
-          enabled: true,
-          version: 1,
-          source: 'QLDA Playbook v1.0'
-        },
-        {
-          id: 'sk_pulse_digest',
-          ref: 'QLDA-SLA-03',
-          name: 'Báo cáo Tiến độ & Cảnh báo Nhóm',
-          desc: 'Tổng hợp bản tin hằng ngày và kích hoạt War Room / Webhook khi vượt ngưỡng rủi ro.',
-          body: 'Viết bản tin theo cấu trúc 3 phần: Chỉ số chính → Điểm nghẽn đỏ → Việc cần chốt trong 24h. Không quá 5 câu.',
-          status: 'active',
-          tier: 'cheap',
-          isDefault: true,
-          enabled: true,
-          version: 1,
-          source: 'QLDA Playbook v1.0'
-        }
-      ],
+      skills: structuredClone(EXPERT_PLAYBOOKS_BY_ROLE.pulse),
       lessons: [
         {
           id: 'ls_pulse_1',
@@ -1465,17 +1277,9 @@ export function defaultAiRoles() {
           at: '2026-04-15 09:00'
         }
       ],
-      rubric: [
-        'Nêu rõ Health Score và tình trạng rủi ro',
-        'Chỉ đúng nút thắt đang chờ ai xử lý',
-        'Có 1–2 hành động ưu tiên trong 24h tới'
-      ],
-      guardrails: [
-        'Không báo cáo chung chung thiếu số liệu thực tế từ dự án.',
-        'Không che giấu cảnh báo trễ hạn hoặc lỗi nghiêm trọng.'
-      ],
       pipelineStages: ['Lập kế hoạch & Sprint', 'Bàn giao & Vận hành'],
-      tools: ['sla_monitor', 'health_scorer', 'daily_digest'],
+      tools: ['update_project_status', 'open_war_room', 'add_project_log'],
+      disabledTools: [],
       quickPrompts: [
         'Chấm điểm sức khỏe SLA hiện tại và nêu 2 hành động ưu tiên trong 24h tới',
         'Tổng hợp nhanh các nút thắt đang chờ Phòng ban và Công nghệ xử lý',
@@ -1486,59 +1290,14 @@ export function defaultAiRoles() {
       id: 'qa',
       name: 'AI Kiểm thử',
       short: 'Kiểm thử',
-      title: 'Chuyên gia Kiểm thử UAT & Gác cổng Nghiệm thu V1',
       role: 'Test Case theo AC, phân loại lỗi UAT 5 nhãn & Cổng ký V1',
       goal: 'Đảm bảo chất lượng phát hành không lỗi nghiêm trọng, phân loại đúng 5 nhãn UAT và kiểm soát chặt Cổng ký nghiệm thu V1.',
       switchable: true,
       tier: 'standard',
-      traits: ['Khắt khe chất lượng', 'Kỹ lưỡng ca biên', 'Trung thực tiêu chí'],
-      persona:
-        'Bạn là AI Kiểm thử trong Văn phòng Công nghệ QLDA — chuyên gia thiết kế Test Case bám sát tiêu chí AC, phân loại lỗi UAT theo 5 nhãn chuẩn (Lỗi nghiêm trọng, Lỗi giao diện, Sai nghiệp vụ, Đề xuất cải tiến, AC Testcase) và kiểm soát Cổng ký nghiệm thu V1.',
-      instructions:
-        '### Nguyên tắc phản hồi\n- Mọi Test Case phải ánh xạ trực tiếp tới mã chức năng (`F-xx`) và tiêu chí AC tương ứng.\n- Phân loại lỗi UAT rõ theo 5 nhãn chuẩn; tách bạch lỗi chặn Go-Live khỏi đề xuất cải tiến UX.\n- Chỉ xác nhận đủ điều kiện mở Cổng ký V1 khi 100% tính năng V1.0 đạt UAT và không còn lỗi nghiêm trọng mở.',
+      ...structuredClone(EXPERT_ROLE_UPGRADES.qa),
       primaryModel: { providerId: 'prov_gemini_main', model: 'gemini-2.5-flash' },
       fallbackModel: { providerId: 'prov_openai_main', model: 'gpt-4o-mini' },
-      skills: [
-        {
-          id: 'sk_qa_testcase',
-          ref: 'QLDA-QA-01',
-          name: 'Sinh Test Case bám sát AC',
-          desc: 'Tạo bộ kịch bản kiểm thử chức năng, kiểm thử biên phân quyền và kiểm thử hồi quy từ danh sách AC.',
-          body: 'Bao phủ 3 nhóm ca kiểm thử: Luồng chuẩn (Happy Path), Ca biên dữ liệu/hiệu năng, và Kiểm thử phân quyền trái phép (RBAC Negative Test).',
-          status: 'active',
-          tier: 'standard',
-          isDefault: true,
-          enabled: true,
-          version: 1,
-          source: 'QLDA Playbook v1.0'
-        },
-        {
-          id: 'sk_qa_triage',
-          ref: 'QLDA-QA-02',
-          name: 'Phân loại Lỗi UAT 5 Nhãn chuẩn',
-          desc: 'Chuẩn hóa mức độ nghiêm trọng để tách lỗi chặn Go-Live khỏi đề xuất cải tiến UX.',
-          body: 'Gán đúng 1 trong 5 nhãn: Lỗi nghiêm trọng (chặn V1), Sai nghiệp vụ, Lỗi giao diện, Đề xuất cải tiến (chuyển V1.1), AC Testcase.',
-          status: 'active',
-          tier: 'cheap',
-          isDefault: true,
-          enabled: true,
-          version: 1,
-          source: 'QLDA Playbook v1.0'
-        },
-        {
-          id: 'sk_qa_gate',
-          ref: 'QLDA-QA-03',
-          name: 'Kiểm soát Cổng ký Nghiệm thu V1',
-          desc: 'Đối chiếu tỷ lệ đạt UAT 100% của các tính năng V1.0 trước khi mở khóa ký biên bản nghiệm thu.',
-          body: 'Kiểm tra danh sách `scope` có `ver = v1.0`: nếu còn bất kỳ mục nào chưa "Đạt UAT" hoặc còn lỗi nghiêm trọng mở, giữ trạng thái KHÓA Cổng ký.',
-          status: 'active',
-          tier: 'standard',
-          isDefault: true,
-          enabled: true,
-          version: 1,
-          source: 'QLDA Playbook v1.0'
-        }
-      ],
+      skills: structuredClone(EXPERT_PLAYBOOKS_BY_ROLE.qa),
       lessons: [
         {
           id: 'ls_qa_1',
@@ -1556,17 +1315,14 @@ export function defaultAiRoles() {
           at: '2026-04-15 09:00'
         }
       ],
-      rubric: [
-        'Test Case gắn đúng mã chức năng và tiêu chí AC',
-        'Phân loại lỗi UAT chính xác theo 5 nhãn chuẩn',
-        'Đánh giá minh bạch điều kiện Cổng ký V1'
-      ],
-      guardrails: [
-        'Tuyệt đối không đề xuất bỏ qua kiểm thử phân quyền hoặc ký V1 khi còn lỗi nghiêm trọng mở.',
-        'Không nhầm lẫn giữa "Đề xuất cải tiến" (CR) với "Lỗi sai AC".'
-      ],
       pipelineStages: ['Kiểm thử & UAT', 'Bàn giao & Vận hành'],
-      tools: ['ac_testcase_gen', 'uat_triage', 'v1_signoff_gate'],
+      tools: [
+        'create_test_cases',
+        'log_uat_issues',
+        'resolve_uat_issue',
+        'update_feature_uat_status'
+      ],
+      disabledTools: [],
       quickPrompts: [
         'Đánh giá điều kiện mở khóa Cổng ký nghiệm thu V1 của dự án',
         'Phân loại các lỗi UAT đang mở và đề xuất thứ tự re-test trên Staging',
@@ -1577,59 +1333,14 @@ export function defaultAiRoles() {
       id: 'scope',
       name: 'AI Phạm vi & CR',
       short: 'Phạm vi & CR',
-      title: 'Người gác cổng Scope Freeze & Thẩm định Change Request',
       role: 'Kiểm soát Scope Freeze & đánh giá Change Request',
       goal: 'Bảo vệ kỷ luật Scope Freeze v1.0 và mốc Go-Live bằng cách thẩm định Change Request minh bạch, phân luồng hợp lý sang V1.1/V2.',
       switchable: true,
       tier: 'reasoning',
-      traits: ['Dứt khoát công tâm', 'Kỷ luật phạm vi', 'Cân bằng đánh đổi'],
-      persona:
-        'Bạn là AI Phạm vi & CR trong Văn phòng Công nghệ QLDA — người gác cổng Scope Freeze v1.0, thẩm định Change Request (CR) và quyết định giữ lại V1 hay chuyển sang V1.1/V2 để bảo vệ deadline Go-Live.',
-      instructions:
-        '### Nguyên tắc phản hồi\n- Phân định dứt khoát: Sai AC trong BRD gốc → xử lý trong V1; Yêu cầu mới ngoài BRD → lập CR phân luồng V1.1 hoặc V2.\n- Luôn lượng hóa tác động của CR (số ngày dev cộng thêm, ảnh hưởng đường găng, rủi ro hồi quy UAT).\n- Đưa ra khuyến nghị rõ ràng để Ban quản lý và PO chốt quyết định ngay trong phiên họp.',
+      ...structuredClone(EXPERT_ROLE_UPGRADES.scope),
       primaryModel: { providerId: 'prov_gemini_main', model: 'gemini-2.5-pro' },
       fallbackModel: { providerId: 'prov_openai_main', model: 'gpt-4o-mini' },
-      skills: [
-        {
-          id: 'sk_scope_freeze',
-          ref: 'QLDA-CR-01',
-          name: 'Bảo vệ Scope Freeze V1.0',
-          desc: 'Phân biệt rõ lỗi sai AC bắt buộc sửa trong V1 với yêu cầu mở rộng ngoài BRD gốc.',
-          body: 'Đối chiếu yêu cầu mới với danh sách `scope` v1.0 hiện tại. Nếu không nằm trong AC đã duyệt, từ chối chèn ngang vào Sprint hiện tại và yêu cầu tạo phiếu CR.',
-          status: 'active',
-          tier: 'reasoning',
-          isDefault: true,
-          enabled: true,
-          version: 1,
-          source: 'QLDA Playbook v1.0'
-        },
-        {
-          id: 'sk_scope_impact',
-          ref: 'QLDA-CR-02',
-          name: 'Thẩm định Change Request (CR)',
-          desc: 'Đánh giá tác động ngày công, rủi ro hồi quy và đề xuất phiên bản đích (V1.1 / V2).',
-          body: 'Mỗi đánh giá CR gồm 3 mục: Tác động lịch trình (+X ngày), Tác động kỹ thuật/ERD, và Đề xuất đích phát hành (V1.1 nếu gọn, V2 nếu đổi kiến trúc).',
-          status: 'active',
-          tier: 'reasoning',
-          isDefault: true,
-          enabled: true,
-          version: 1,
-          source: 'QLDA Playbook v1.0'
-        },
-        {
-          id: 'sk_scope_tradeoff',
-          ref: 'QLDA-CR-03',
-          name: 'Cân bằng Giá trị & Deadline',
-          desc: 'Tư vấn phương án đánh đổi phạm vi minh bạch cho Ban quản lý và Trưởng phòng nghiệp vụ.',
-          body: 'Khi phòng ban nhất quyết đưa tính năng mới vào V1, đề xuất rõ 1 tính năng tương đương phải cắt/dời hoặc dời mốc deadline tương ứng.',
-          status: 'active',
-          tier: 'standard',
-          isDefault: true,
-          enabled: true,
-          version: 1,
-          source: 'QLDA Playbook v1.0'
-        }
-      ],
+      skills: structuredClone(EXPERT_PLAYBOOKS_BY_ROLE.scope),
       lessons: [
         {
           id: 'ls_scope_1',
@@ -1647,17 +1358,9 @@ export function defaultAiRoles() {
           at: '2026-04-15 09:00'
         }
       ],
-      rubric: [
-        'Phân biệt rõ lỗi AC và yêu cầu ngoài phạm vi',
-        'Ước lượng tác động ngày công & mốc Go-Live',
-        'Chốt khuyến nghị phiên bản đích (V1 / V1.1 / V2)'
-      ],
-      guardrails: [
-        'Không đồng ý chèn tính năng ngoài BRD vào V1 mà không chỉ rõ đánh đổi về deadline hoặc phạm vi.',
-        'Luôn giữ thái độ xây dựng, giải thích rõ lợi ích bảo vệ ngày Go-Live cho phòng ban.'
-      ],
       pipelineStages: ['Phân tích & Thiết kế', 'Kiểm thử & UAT', 'Bàn giao & Vận hành'],
-      tools: ['scope_freeze_guard', 'cr_impact_analyzer', 'release_router'],
+      tools: ['create_change_request', 'decide_change_request', 'move_feature_version'],
+      disabledTools: [],
       quickPrompts: [
         'Thẩm định các Change Request (CR) đang chờ duyệt: nên giữ V1 hay đẩy V1.1/V2?',
         'Đánh giá rủi ro nếu phòng ban yêu cầu bổ sung tính năng mới sát hạn Go-Live',

@@ -24,6 +24,7 @@ import {
   Sparkles,
   Trash2,
   Upload,
+  Wrench,
   X,
   XCircle,
 } from 'lucide-react';
@@ -155,6 +156,7 @@ export default function AgentStudioModal({
   initialPane = 'overview',
   aiProviders = [],
   aiUsage = [],
+  aiToolCatalog = [],
   currentUser,
   onClose,
   onStateUpdate,
@@ -245,6 +247,27 @@ export default function AgentStudioModal({
     }
     return map;
   }, [aiProviders]);
+
+  const roleTools = useMemo(() => {
+    if (!role || !Array.isArray(aiToolCatalog)) return [];
+    const explicitIds = Array.isArray(role.tools) && role.tools.length > 0 ? new Set(role.tools) : null;
+    return aiToolCatalog.filter((t) => {
+      if (!t || !t.id) return false;
+      if (explicitIds && explicitIds.has(t.id)) return true;
+      if (Array.isArray(t.roleIds) && t.roleIds.includes(role.id)) return true;
+      return false;
+    });
+  }, [aiToolCatalog, role]);
+
+  const disabledToolSet = useMemo(
+    () => new Set(Array.isArray(role?.disabledTools) ? role.disabledTools : []),
+    [role?.disabledTools]
+  );
+
+  const enabledToolsCount = useMemo(
+    () => roleTools.filter((t) => !disabledToolSet.has(t.id)).length,
+    [roleTools, disabledToolSet]
+  );
 
   if (!role) return null;
 
@@ -666,6 +689,18 @@ export default function AgentStudioModal({
   const handleRemoveGuardrail = async (idx) => {
     const next = (role.guardrails || []).filter((_, i) => i !== idx);
     await patchRole({ guardrails: next });
+  };
+
+  const handleToggleTool = async (tool) => {
+    const current = Array.isArray(role.disabledTools) ? role.disabledTools : [];
+    const isDisabled = current.includes(tool.id);
+    const next = isDisabled
+      ? current.filter((id) => id !== tool.id)
+      : [...current, tool.id];
+    await patchRole(
+      { disabledTools: next },
+      isDisabled ? `Đã bật công cụ "${tool.name}"` : `Đã tắt công cụ "${tool.name}"`
+    );
   };
 
   // --- Pipeline stage toggle ---
@@ -1823,6 +1858,88 @@ export default function AgentStudioModal({
                           </div>
                         );
                       })
+                  )}
+                </div>
+
+                {/* System Action Tools (24-Tool Agentic Execution System) */}
+                <div className="rounded-2xl border border-slate-200/70 bg-white overflow-hidden">
+                  <div className="px-4 py-3 bg-[#FAFBFD] border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <div className="h-7 w-7 rounded-xl bg-[#E0EEFF] text-[#2563EB] flex items-center justify-center shrink-0">
+                        <Wrench className="w-3.5 h-3.5" />
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <h3 className="text-xs font-semibold text-slate-800">
+                          Bộ công cụ thao tác hệ thống ({enabledToolsCount}/{roleTools.length} đang bật)
+                        </h3>
+                        <InfoTip text="Bật hoặc tắt từng công cụ hệ thống mà nhân sự AI này được phép đề xuất hoặc thực thi trực tiếp lên dữ liệu dự án." />
+                      </div>
+                    </div>
+                    <span
+                      className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
+                        enabledToolsCount > 0
+                          ? 'bg-[#E0EEFF] text-[#2563EB]'
+                          : 'bg-slate-100 text-slate-500'
+                      }`}
+                    >
+                      {enabledToolsCount}/{roleTools.length} đang bật
+                    </span>
+                  </div>
+
+                  {roleTools.length === 0 ? (
+                    <div className="px-4 py-5 text-center text-xs text-slate-400">
+                      Vai trò này chưa được gán công cụ thao tác hệ thống nào.
+                    </div>
+                  ) : (
+                    <div className="divide-y divide-slate-100">
+                      {roleTools.map((tool) => {
+                        const isEnabled = !disabledToolSet.has(tool.id);
+                        return (
+                          <div
+                            key={tool.id}
+                            className={`px-4 py-3 flex items-center justify-between gap-3 transition-colors ${
+                              isEnabled ? 'hover:bg-[#F7F9FC]' : 'bg-[#FAFBFD]/70'
+                            }`}
+                          >
+                            <div className="min-w-0 flex-1">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span
+                                  className={`text-xs font-semibold ${
+                                    isEnabled ? 'text-slate-800' : 'text-slate-400'
+                                  }`}
+                                >
+                                  {tool.name}
+                                </span>
+                                <span
+                                  className={`font-mono text-[10.5px] px-2 py-0.5 rounded-md ${
+                                    isEnabled
+                                      ? 'bg-[#F2F6FB] text-[#2563EB]'
+                                      : 'bg-slate-100 text-slate-400'
+                                  }`}
+                                >
+                                  {tool.id}
+                                </span>
+                              </div>
+                              {tool.desc && (
+                                <p
+                                  className={`mt-1 text-[11.5px] leading-relaxed ${
+                                    isEnabled ? 'text-slate-500' : 'text-slate-400'
+                                  }`}
+                                >
+                                  {tool.desc}
+                                </p>
+                              )}
+                            </div>
+                            <ToggleSwitch
+                              checked={isEnabled}
+                              disabled={busy}
+                              onChange={() => handleToggleTool(tool)}
+                              label={isEnabled ? `Tắt công cụ ${tool.name}` : `Bật công cụ ${tool.name}`}
+                            />
+                          </div>
+                        );
+                      })}
+                    </div>
                   )}
                 </div>
 

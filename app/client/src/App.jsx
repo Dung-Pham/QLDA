@@ -189,6 +189,7 @@ export default function App() {
     aiProviderPresets: null,
     aiLimits: null,
     aiUsage: [],
+    aiToolCatalog: [],
   });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -255,6 +256,7 @@ export default function App() {
             : null,
         aiLimits: data.aiLimits && typeof data.aiLimits === 'object' ? data.aiLimits : null,
         aiUsage: Array.isArray(data.aiUsage) ? data.aiUsage : [],
+        aiToolCatalog: Array.isArray(data.aiToolCatalog) ? data.aiToolCatalog : [],
       });
       if (data.projects?.length > 0) {
         setExpandedProject((prev) => prev || data.projects[0].code);
@@ -431,6 +433,7 @@ export default function App() {
           : prev.aiProviderPresets,
       aiLimits: res.aiLimits && typeof res.aiLimits === 'object' ? res.aiLimits : prev.aiLimits,
       aiUsage: Array.isArray(res.aiUsage) ? res.aiUsage : prev.aiUsage,
+      aiToolCatalog: Array.isArray(res.aiToolCatalog) ? res.aiToolCatalog : prev.aiToolCatalog,
     }));
   }, []);
 
@@ -1121,19 +1124,20 @@ export default function App() {
                 disabled={busyAction}
                 onClick={handleResetDemo}
                 title="Khôi phục dữ liệu mẫu"
-                className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-600 cursor-pointer disabled:opacity-50"
+                aria-label="Khôi phục dữ liệu mẫu"
+                className="h-8 w-8 rounded-lg inline-flex items-center justify-center text-slate-400 transition hover:bg-slate-100 hover:text-slate-600 cursor-pointer disabled:opacity-50"
               >
-                <RotateCcw className="h-3.5 w-3.5" />
+                <RotateCcw className="h-4 w-4" />
               </button>
             )}
             <button
               type="button"
               onClick={handleLogout}
               title="Đăng xuất"
-              className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-medium text-slate-500 transition hover:bg-rose-50 hover:text-rose-600 cursor-pointer shrink-0"
+              aria-label="Đăng xuất"
+              className="h-8 w-8 rounded-lg inline-flex items-center justify-center text-slate-400 transition hover:bg-rose-50 hover:text-rose-600 cursor-pointer shrink-0"
             >
-              <LogOut className="h-3.5 w-3.5" />
-              <span className="hidden xl:inline">Đăng xuất</span>
+              <LogOut className="h-4 w-4" />
             </button>
           </div>
         </div>
@@ -1237,10 +1241,35 @@ export default function App() {
                 setAiDrawerOpen(true);
               }}
               title="Mở Box Chat với từng AI"
-              className="inline-flex items-center gap-1.5 rounded-xl bg-sky-500 hover:bg-sky-600 px-3.5 py-1.5 text-xs font-medium text-white transition cursor-pointer"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#2563EB] hover:bg-[#1d4ed8] px-3.5 py-1.5 text-xs font-medium text-white transition cursor-pointer"
             >
               <Sparkles className="h-3.5 w-3.5" />
               <span>Trợ lý AI</span>
+            </button>
+
+            <div className="hidden sm:block h-4 w-px bg-slate-200/80 mx-0.5" />
+
+            {role !== 'dept' && (
+              <button
+                type="button"
+                disabled={busyAction}
+                onClick={handleResetDemo}
+                title="Khôi phục dữ liệu mẫu"
+                aria-label="Khôi phục dữ liệu mẫu"
+                className="h-8 w-8 rounded-lg inline-flex items-center justify-center text-slate-400 hover:bg-[#F2F6FB] hover:text-[#2563EB] transition cursor-pointer disabled:opacity-50"
+              >
+                <RotateCcw className="h-4 w-4" />
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={handleLogout}
+              title="Đăng xuất"
+              aria-label="Đăng xuất"
+              className="h-8 w-8 rounded-lg inline-flex items-center justify-center text-slate-400 hover:bg-rose-50 hover:text-rose-600 transition cursor-pointer"
+            >
+              <LogOut className="h-4 w-4" />
             </button>
           </div>
         </header>
@@ -1884,6 +1913,7 @@ export default function App() {
                 aiProviderPresets={state.aiProviderPresets}
                 aiLimits={state.aiLimits}
                 aiUsage={state.aiUsage || []}
+                aiToolCatalog={state.aiToolCatalog || []}
                 aiEngine={state.aiEngine}
                 currentUser={currentUser}
                 onStateUpdate={applyServerState}
@@ -1939,6 +1969,7 @@ export default function App() {
         threads={state.warRoomThreads || []}
         aiEngine={state.aiEngine || 'local'}
         aiRoles={state.aiRoles || []}
+        aiToolCatalog={state.aiToolCatalog || []}
         webhookConfig={state.webhookConfig || { url: '', enabled: false }}
         onStateUpdate={applyServerState}
         onToast={showToast}

@@ -19,6 +19,8 @@ import {
   getAiEngineMode,
   resolveAgentProfile,
   generateAgentChatReply,
+  shouldGeneratePresentation,
+  generatePresentationDeck,
   testAiConnection,
   testProviderConnection,
   analyzeTrainingFile,
@@ -28,6 +30,11 @@ import {
   isSafeExternalUrl,
   sendWebhookAlert
 } from './aiEngine.js';
+import {
+  AI_TOOL_CATALOG,
+  getEnabledToolsForRole,
+  executeToolCall
+} from './aiTools.js';
 
 const PORT = Number(process.env.PORT || 4000);
 const app = express();
@@ -196,6 +203,7 @@ function buildPublicState(state, extra = {}) {
     aiLimits: state?.aiLimits || defaultAiLimits(),
     aiUsage: usageList.slice(0, 100),
     aiRoles: Array.isArray(state?.aiRoles) ? state.aiRoles : defaultAiRoles(),
+    aiToolCatalog: AI_TOOL_CATALOG,
     intakeRequests: state.intakeRequests,
     projects: state.projects,
     warRoomThreads: Array.isArray(state.warRoomThreads) ? state.warRoomThreads : [],
@@ -276,6 +284,25 @@ async function executeAiActions(
   for (const action of actionList) {
     if (!action || typeof action !== 'object') continue;
 
+    if (typeof action.tool === 'string' && action.tool.trim()) {
+      const toolRes = executeToolCall(action, {
+        state,
+        project,
+        actor,
+        stamp,
+        helpers: {
+          nextCode,
+          formatDateISO,
+          buildMultiAgentDebate,
+          dispatchWebhookIfEnabled
+        }
+      });
+      if (toolRes?.ok && toolRes.summary) {
+        appliedSummaries.push(toolRes.summary);
+      }
+      continue;
+    }
+
     if (action.type === 'update_task_status') {
       const targetId = String(action.taskId || '').trim();
       const nextStatus = String(action.status || '').trim().toLowerCase();
@@ -339,7 +366,7 @@ async function executeAiActions(
           : 'Ghi nhận kiểm tra và sửa trong Sprint hiện tại.'
       });
       appliedSummaries.push(`Báo ${severity} ${uatCode}`);
-    } else if (action.type === 'add_feature') {
+    } else if (action.type === 'add_feature' || action.type === 'add_scope_feature') {
       const name = String(action.name || '').trim();
       if (!name) continue;
 
@@ -358,6 +385,33 @@ async function executeAiActions(
         uat: 'Chưa UAT'
       });
       appliedSummaries.push(`Thêm chức năng ${fCode} (${ver})`);
+    } else if (action.type === 'add_change_request') {
+      const desc = String(action.desc || '').trim();
+      if (!desc) continue;
+      project.crs = Array.isArray(project.crs) ? project.crs : [];
+      const crCode = nextCode(
+        'CR',
+        project.crs.map((c) => c.id),
+        1
+      );
+      const target = String(action.target || 'V1.1').trim();
+      project.crs.unshift({
+        id: crCode,
+        desc,
+        impact: String(action.impact || action.effort || '+2 ngày dev').trim(),
+        target,
+        status: 'Chờ duyệt CR',
+        pending: true
+      });
+      appliedSummaries.push(`Tạo ${crCode} (${target})`);
+    } else if (action.type === 'save_presentation') {
+      if (!action.presentation || typeof action.presentation !== 'object') continue;
+      project.idea = project.idea && typeof project.idea === 'object' ? project.idea : {};
+      project.idea.presentation = action.presentation;
+      if (action.presentation.summary) {
+        project.idea.aiSummary = action.presentation.summary;
+      }
+      appliedSummaries.push('Cập nhật bộ Slide thuyết trình vào tab Ý tưởng & Trình bày');
     }
   }
 
@@ -1039,7 +1093,89 @@ app.post(
     res.json(
       formatStateResponse(state, {
         notifiedGroup: Boolean(notifyGroup),
+        appliedSummaries: result.appliedSummaries,
         ...(result.escalatedThreadId ? { escalatedThreadId: result.escalatedThreadId } : {})
+      })
+    );
+  })
+);
+
+// 6b-2. AI Presenter — Generate Interactive Slide Deck & Save to project.idea.presentation
+app.post(
+  '/api/projects/:code/ai/present',
+  asyncHandler(async (req, res) => {
+    const { code } = req.params;
+    const { rawIdea, fileName, fileText, prompt, audienceMode } = req.body || {};
+
+    const state = await loadState();
+    const project = state.projects.find(
+      (p) => String(p.code).toLowerCase() === String(code).toLowerCase()
+    );
+
+    if (!project) {
+      return res.status(404).json({ error: `Không tìm thấy dự án ${code}.` });
+    }
+
+    project.idea = project.idea && typeof project.idea === 'object' ? project.idea : {};
+    project.logs = Array.isArray(project.logs) ? project.logs : [];
+
+    const cleanRawIdea = String(rawIdea || project.idea.rawIdea || project.why?.problem || '').trim();
+    const cleanPrompt = String(prompt || '').trim();
+    const cleanFileText = String(fileText || '').trim();
+    const cleanFileName = String(fileName || '').trim();
+
+    const effectiveMessage = [
+      cleanPrompt || `Tạo bộ slide thuyết trình 6 trang chuyên sâu cho dự án ${project.code} (${project.name}).`,
+      cleanRawIdea ? `Ý tưởng / bài toán gốc: ${cleanRawIdea.slice(0, 1400)}` : ''
+    ]
+      .filter(Boolean)
+      .join('\n\n');
+
+    const deck = await generatePresentationDeck({
+      message: effectiveMessage,
+      fileText: cleanFileText,
+      fileName: cleanFileName,
+      audienceMode,
+      project,
+      allProjects: state.projects,
+      aiConfig: state.aiConfig,
+      aiRoles: state.aiRoles,
+      aiProviders: state.aiProviders
+    });
+
+    project.idea.presentation = deck.presentation;
+    if (deck.presentation?.summary) {
+      project.idea.aiSummary = deck.presentation.summary;
+    }
+
+    const agentProfile = resolveAgentProfile('presenter', state.aiRoles);
+    recordAiUsage(state, {
+      projectCode: project.code,
+      agentId: agentProfile.id,
+      agentName: agentProfile.name,
+      providerId: deck.providerId,
+      providerName: deck.providerName,
+      model: deck.modelUsed,
+      engineMode: deck.engineMode,
+      tokensIn: deck.tokensIn,
+      tokensOut: deck.tokensOut,
+      costVnd: deck.costVnd,
+      action: `Slide Deck: ${String(deck.presentation?.title || project.name).slice(0, 90)}`
+    });
+
+    const slideCount = Array.isArray(deck.presentation?.slides) ? deck.presentation.slides.length : 0;
+    project.logs.unshift(
+      `[${nowStamp()}] [AI Thuyết trình] Đã tạo bộ Slide "${deck.presentation?.title || project.name}" (${slideCount} slide · ${deck.modelUsed}) và lưu vào tab Ý tưởng & Trình bày.`
+    );
+
+    await saveState(state);
+
+    res.json(
+      buildPublicState(state, {
+        presentation: deck.presentation,
+        engineMode: deck.engineMode,
+        modelUsed: deck.modelUsed,
+        providerName: deck.providerName
       })
     );
   })
@@ -1174,7 +1310,7 @@ app.post(
 app.post(
   '/api/ai/chat',
   asyncHandler(async (req, res) => {
-    const { agentId, message, projectCode, fileText, fileName, autoApply } = req.body || {};
+    const { agentId, message, projectCode, fileText, fileName, autoApply, audienceMode } = req.body || {};
     const cleanMsg = String(message || '').trim();
     const cleanFileText = String(fileText || '').trim();
     if (!cleanMsg && !cleanFileText) {
@@ -1192,6 +1328,109 @@ app.post(
       ? `${cleanMsg ? `${cleanMsg}\n\n` : ''}[Nội dung tệp tiến độ: ${String(fileName || 'progress.txt').trim()}]\n${cleanFileText.slice(0, 1500)}`
       : cleanMsg;
 
+    const isPresentationRequest = shouldGeneratePresentation(agentId, cleanMsg, cleanFileText);
+
+    if (isPresentationRequest) {
+      const deck = await generatePresentationDeck({
+        message: cleanMsg,
+        fileText: cleanFileText,
+        fileName: String(fileName || '').trim(),
+        audienceMode,
+        project,
+        allProjects: state.projects,
+        aiConfig: state.aiConfig,
+        aiRoles: state.aiRoles,
+        aiProviders: state.aiProviders
+      });
+
+      const agentProfile = resolveAgentProfile(agentId || 'presenter', state.aiRoles);
+      const enabledTools = getEnabledToolsForRole(agentProfile);
+      recordAiUsage(state, {
+        projectCode: project?.code || '',
+        agentId: agentProfile.id,
+        agentName: agentProfile.name,
+        providerId: deck.providerId,
+        providerName: deck.providerName,
+        model: deck.modelUsed,
+        engineMode: deck.engineMode,
+        tokensIn: deck.tokensIn,
+        tokensOut: deck.tokensOut,
+        costVnd: deck.costVnd,
+        action: cleanMsg ? `Slide: ${cleanMsg.slice(0, 90)}` : `Slide từ tệp ${fileName || 'tài liệu'}`
+      });
+
+      const parsed = parseNaturalCommands({
+        message: cleanMsg,
+        fileText: cleanFileText,
+        project
+      });
+
+      const proposedActions = project
+        ? [
+            {
+              type: 'save_presentation',
+              label: 'Lưu bộ Slide vào tab Ý tưởng & Trình bày',
+              presentation: deck.presentation
+            },
+            ...parsed.actions
+          ]
+        : [...parsed.actions];
+
+      if (autoApply && proposedActions.length > 0 && project) {
+        const execRes = await executeAiActions(state, project, {
+          actions: proposedActions,
+          notifyGroup: parsed.notifyGroup,
+          notifyReason: parsed.notifyReason,
+          actorName: agentProfile.name || 'AI Thuyết trình'
+        });
+        await saveState(state);
+
+        return res.json({
+          ok: true,
+          reply: deck.reply,
+          presentation: deck.presentation,
+          engine: deck.engine,
+          engineMode: deck.engineMode,
+          modelUsed: deck.modelUsed,
+          providerId: deck.providerId,
+          providerName: deck.providerName,
+          tokensIn: deck.tokensIn,
+          tokensOut: deck.tokensOut,
+          costVnd: deck.costVnd,
+          proposedActions,
+          appliedSummaries: execRes.appliedSummaries,
+          handoff: null,
+          enabledToolsCount: enabledTools.length,
+          notifyGroup: parsed.notifyGroup,
+          notifyReason: parsed.notifyReason,
+          autoApplied: true,
+          state: formatStateResponse(state)
+        });
+      }
+
+      await saveState(state);
+
+      return res.json({
+        ok: true,
+        reply: deck.reply,
+        presentation: deck.presentation,
+        engine: deck.engine,
+        engineMode: deck.engineMode,
+        modelUsed: deck.modelUsed,
+        providerId: deck.providerId,
+        providerName: deck.providerName,
+        tokensIn: deck.tokensIn,
+        tokensOut: deck.tokensOut,
+        costVnd: deck.costVnd,
+        proposedActions,
+        handoff: null,
+        enabledToolsCount: enabledTools.length,
+        notifyGroup: parsed.notifyGroup,
+        notifyReason: parsed.notifyReason,
+        autoApplied: false
+      });
+    }
+
     const aiResult = await generateAgentChatReply({
       agentId: agentId || 'pulse',
       message: effectivePrompt,
@@ -1203,6 +1442,8 @@ app.post(
     });
     const {
       reply,
+      toolCalls = [],
+      handoff = null,
       engine,
       engineMode,
       modelUsed,
@@ -1214,6 +1455,7 @@ app.post(
     } = aiResult;
 
     const agentProfile = resolveAgentProfile(agentId || 'pulse', state.aiRoles);
+    const enabledTools = getEnabledToolsForRole(agentProfile);
     recordAiUsage(state, {
       projectCode: project?.code || '',
       agentId: agentProfile.id,
@@ -1234,12 +1476,25 @@ app.post(
       project
     });
 
-    if (autoApply && parsed.actions.length > 0 && project) {
-      await executeAiActions(state, project, {
-        actions: parsed.actions,
+    const normalizedToolCalls = Array.isArray(toolCalls)
+      ? toolCalls.map((tc, idx) => ({
+          id: tc.id || `tc_${Date.now().toString(36)}_${idx + 1}`,
+          tool: String(tc.tool || '').trim(),
+          label: String(tc.label || tc.tool || '').trim(),
+          preview: String(tc.preview || '').trim(),
+          params: tc.params && typeof tc.params === 'object' ? tc.params : {}
+        })).filter((tc) => tc.tool)
+      : [];
+
+    const proposedActions =
+      normalizedToolCalls.length > 0 ? normalizedToolCalls : parsed.actions;
+
+    if (autoApply && proposedActions.length > 0 && project) {
+      const execRes = await executeAiActions(state, project, {
+        actions: proposedActions,
         notifyGroup: parsed.notifyGroup,
         notifyReason: parsed.notifyReason,
-        actorName: 'AI Auto-Update'
+        actorName: agentProfile.name || 'AI Auto-Update'
       });
       await saveState(state);
 
@@ -1254,7 +1509,10 @@ app.post(
         tokensIn,
         tokensOut,
         costVnd,
-        proposedActions: parsed.actions,
+        proposedActions,
+        appliedSummaries: execRes.appliedSummaries,
+        handoff: handoff || null,
+        enabledToolsCount: enabledTools.length,
         notifyGroup: parsed.notifyGroup,
         notifyReason: parsed.notifyReason,
         autoApplied: true,
@@ -1275,7 +1533,9 @@ app.post(
       tokensIn,
       tokensOut,
       costVnd,
-      proposedActions: parsed.actions,
+      proposedActions,
+      handoff: handoff || null,
+      enabledToolsCount: enabledTools.length,
       notifyGroup: parsed.notifyGroup,
       notifyReason: parsed.notifyReason,
       autoApplied: false
@@ -2197,6 +2457,7 @@ app.post(
       guardrails: normalizeStringList(body.guardrails),
       pipelineStages: normalizeStringList(body.pipelineStages),
       tools: normalizeStringList(body.tools),
+      disabledTools: normalizeStringList(body.disabledTools),
       quickPrompts: normalizeStringList(body.quickPrompts)
     };
 
@@ -2351,6 +2612,9 @@ app.patch(
     }
     if (body.tools !== undefined) {
       updated.tools = normalizeStringList(body.tools);
+    }
+    if (body.disabledTools !== undefined) {
+      updated.disabledTools = normalizeStringList(body.disabledTools);
     }
     if (body.quickPrompts !== undefined) {
       updated.quickPrompts = normalizeStringList(body.quickPrompts);

@@ -89,6 +89,13 @@ export function applyAiActions(code, payload) {
   });
 }
 
+export function generateProjectPresentation(code, payload) {
+  return request(`/projects/${encodeURIComponent(code)}/ai/present`, {
+    method: 'POST',
+    body: JSON.stringify(payload || {}),
+  });
+}
+
 export function createWarRoomThread(payload) {
   return request('/warroom', {
     method: 'POST',

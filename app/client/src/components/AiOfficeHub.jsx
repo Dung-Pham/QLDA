@@ -12,11 +12,14 @@ import {
   Loader2,
   MessageSquare,
   Paperclip,
+  Plus,
+  Presentation,
   Send,
   Settings,
   Sparkles,
   Users,
   Workflow,
+  Wrench,
   X,
 } from 'lucide-react';
 import {
@@ -29,6 +32,7 @@ import {
   testWebhook,
   updateWebhookConfig,
 } from '../api';
+import SlideDeckViewer from './SlideDeckViewer';
 
 export const AI_AGENTS = [
   {
@@ -39,6 +43,7 @@ export const AI_AGENTS = [
     pill: 'bg-sky-50 text-sky-700',
     dot: 'bg-sky-500',
     quickPrompts: [
+      'Tạo bộ Slide trình bày 6 trang kèm biểu đồ ROI cho Ban Giám đốc',
       'Tóm tắt ý tưởng dự án này cho Ban Giám đốc',
       'Nêu các điểm cần làm rõ trước khi chốt ý tưởng',
     ],
@@ -324,6 +329,7 @@ export default function AiOfficeHub({
   threads = [],
   aiEngine = 'local',
   aiRoles = [],
+  aiToolCatalog = [],
   webhookConfig = { url: '', enabled: false },
   onStateUpdate,
   onToast,
@@ -335,6 +341,8 @@ export default function AiOfficeHub({
   const [attachedFile, setAttachedFile] = useState(null);
   const [autoApply, setAutoApply] = useState(false);
   const [applyingMsgId, setApplyingMsgId] = useState(null);
+  const [actionSelectionMap, setActionSelectionMap] = useState({});
+  const [savingPresentationMsgId, setSavingPresentationMsgId] = useState(null);
 
   const [activeThreadId, setActiveThreadId] = useState(null);
   const [humanReply, setHumanReply] = useState('');
@@ -421,6 +429,37 @@ export default function AiOfficeHub({
     [activeAgents, selectedAgentId]
   );
 
+  const selectedRoleRecord = useMemo(
+    () => (Array.isArray(aiRoles) ? aiRoles.find((r) => r && r.id === selectedAgent.id) : null),
+    [aiRoles, selectedAgent.id]
+  );
+
+  const enabledToolsForSelectedAgent = useMemo(() => {
+    if (!Array.isArray(aiToolCatalog) || aiToolCatalog.length === 0) return [];
+    const explicitTools =
+      Array.isArray(selectedRoleRecord?.tools) && selectedRoleRecord.tools.length > 0
+        ? new Set(selectedRoleRecord.tools)
+        : null;
+    const disabledSet = new Set(
+      Array.isArray(selectedRoleRecord?.disabledTools) ? selectedRoleRecord.disabledTools : []
+    );
+    return aiToolCatalog.filter((t) => {
+      if (!t || !t.id || disabledSet.has(t.id)) return false;
+      if (explicitTools && explicitTools.has(t.id)) return true;
+      if (Array.isArray(t.roleIds) && t.roleIds.includes(selectedAgent.id)) return true;
+      return false;
+    });
+  }, [aiToolCatalog, selectedRoleRecord, selectedAgent.id]);
+
+  const enabledToolsTooltip = useMemo(() => {
+    if (enabledToolsForSelectedAgent.length === 0) {
+      return 'Hiện chưa có công cụ thao tác hệ thống nào đang bật cho vai trò này.';
+    }
+    return `Công cụ hệ thống đang bật (${enabledToolsForSelectedAgent.length}):\n${enabledToolsForSelectedAgent
+      .map((t) => `• ${t.name} (${t.id})`)
+      .join('\n')}`;
+  }, [enabledToolsForSelectedAgent]);
+
   const activeThread = useMemo(
     () =>
       threads.find((t) => t.id === activeThreadId) ||
@@ -445,6 +484,22 @@ export default function AiOfficeHub({
     }
     return counts;
   }, [activeThread?.messages]);
+
+  const buildWelcomeMessages = (agentId) => {
+    const ag = activeAgents.find((a) => a.id === agentId) || selectedAgent;
+    return [
+      {
+        id: `welcome-${agentId}`,
+        from: 'ai',
+        time: nowTime(),
+        text: `Chào ${currentUser?.name || 'bạn'}! Mình là ${ag.name} (${ag.role}). ${
+          activeProject
+            ? `Mình đang theo dõi trực tiếp dự án ${activeProject.code}: ${activeProject.name}. Bạn cần mình hỗ trợ gì?`
+            : 'Bạn có thể hỏi về bất kỳ dự án nào hoặc chọn gợi ý nhanh bên dưới.'
+        }`,
+      },
+    ];
+  };
 
   const currentChat = useMemo(() => {
     if (chatMap[selectedAgentId]) return chatMap[selectedAgentId];
@@ -515,7 +570,32 @@ export default function AiOfficeHub({
     e.target.value = '';
   };
 
-  const sendChat = async (textToSend) => {
+  const isActionChecked = (msgId, idx) => {
+    const map = actionSelectionMap[msgId];
+    if (!map || map[idx] === undefined) return true;
+    return Boolean(map[idx]);
+  };
+
+  const toggleActionChecked = (msgId, idx) => {
+    setActionSelectionMap((prev) => {
+      const curr = prev[msgId] || {};
+      const nextVal = curr[idx] === undefined ? false : !curr[idx];
+      return {
+        ...prev,
+        [msgId]: { ...curr, [idx]: nextVal },
+      };
+    });
+  };
+
+  const toggleAllActionsForMsg = (msgId, total, checkAll) => {
+    const nextMap = {};
+    for (let i = 0; i < total; i += 1) {
+      nextMap[i] = checkAll;
+    }
+    setActionSelectionMap((prev) => ({ ...prev, [msgId]: nextMap }));
+  };
+
+  const sendChat = async (textToSend, overrideAgentId) => {
     const rawText = (textToSend ?? chatInput).trim();
     const currentFile = textToSend !== undefined ? null : attachedFile;
     if ((!rawText && !currentFile) || chatLoading) return;
@@ -528,8 +608,10 @@ export default function AiOfficeHub({
       text: q,
       fileName: currentFile?.name || '',
     };
-    const agentKey = selectedAgentId;
-    const baseHistory = currentChat;
+    const agentKey = overrideAgentId || selectedAgentId;
+    const baseHistory = overrideAgentId
+      ? chatMap[agentKey] || buildWelcomeMessages(agentKey)
+      : currentChat;
 
     setChatMap((prev) => ({ ...prev, [agentKey]: [...baseHistory, userMsg] }));
     if (textToSend === undefined) {
@@ -553,6 +635,11 @@ export default function AiOfficeHub({
         res?.text ||
         'Mình đã tiếp nhận câu hỏi nhưng chưa có nội dung phản hồi cụ thể.';
       const proposedActions = Array.isArray(res?.proposedActions) ? res.proposedActions : [];
+      const appliedSummaries = Array.isArray(res?.appliedSummaries) ? res.appliedSummaries : [];
+      const handoff =
+        res?.handoff && typeof res.handoff === 'object' && res.handoff.agentId
+          ? res.handoff
+          : null;
       const isApplied = Boolean(res?.applied || res?.autoApplied);
       const aiMsg = {
         id: `a-${Date.now() + 1}`,
@@ -560,6 +647,12 @@ export default function AiOfficeHub({
         time: nowTime(),
         text: replyText,
         proposedActions,
+        appliedSummaries,
+        handoff,
+        enabledToolsCount: typeof res?.enabledToolsCount === 'number' ? res.enabledToolsCount : null,
+        presentation: res?.presentation || null,
+        modelUsed: res?.modelUsed || '',
+        presentationSaved: false,
         notifyGroup: Boolean(res?.notifyGroup),
         notifyReason: res?.notifyReason || '',
         applied: isApplied,
@@ -591,33 +684,89 @@ export default function AiOfficeHub({
     }
   };
 
+  const handleHandoff = (handoff) => {
+    if (!handoff?.agentId) return;
+    const targetAg = activeAgents.find((a) => a.id === handoff.agentId);
+    setSelectedAgentId(handoff.agentId);
+    const promptText = String(handoff.prompt || '').trim();
+    if (promptText && !chatLoading) {
+      onToast?.(`Đang bàn giao sang ${targetAg?.name || handoff.label || handoff.agentId}...`);
+      sendChat(promptText, handoff.agentId);
+    } else if (promptText) {
+      setChatInput(promptText);
+      onToast?.(`Đã chuyển sang ${targetAg?.name || handoff.agentId} và điền sẵn yêu cầu bàn giao`);
+    }
+  };
+
   const handleApplyAiActions = async (msg) => {
     const projectCode = msg.projectCode || activeProject?.code || targetProject?.code;
     if (!projectCode || !msg.proposedActions?.length || applyingMsgId) return;
+
+    const selectedActions = msg.proposedActions.filter((_, idx) => isActionChecked(msg.id, idx));
+    if (selectedActions.length === 0) {
+      onToast?.('Vui lòng chọn ít nhất 1 thao tác để thực thi.', 'warn');
+      return;
+    }
 
     setApplyingMsgId(msg.id);
     const agentKey = selectedAgentId;
     try {
       const res = await applyAiActions(projectCode, {
-        actions: msg.proposedActions,
-        proposedActions: msg.proposedActions,
+        actions: selectedActions,
+        proposedActions: selectedActions,
         notifyGroup: Boolean(msg.notifyGroup),
         notifyReason: msg.notifyReason || '',
         agentId: agentKey,
         actorName: currentUser?.name || 'Người dùng',
       });
       onStateUpdate?.(res);
+      const summaries = Array.isArray(res?.appliedSummaries) ? res.appliedSummaries : [];
       setChatMap((prev) => ({
         ...prev,
         [agentKey]: (prev[agentKey] || currentChat).map((item) =>
-          item.id === msg.id ? { ...item, applied: true } : item
+          item.id === msg.id
+            ? {
+                ...item,
+                applied: true,
+                appliedCount: selectedActions.length,
+                appliedSummaries: summaries.length > 0 ? summaries : item.appliedSummaries,
+              }
+            : item
         ),
       }));
-      onToast?.(res?.message || `Đã áp dụng ${msg.proposedActions.length} cập nhật vào dự án ${projectCode}!`);
+      onToast?.(
+        res?.message || `Đã thực thi ${selectedActions.length} thao tác lên hệ thống cho dự án ${projectCode}!`
+      );
     } catch (err) {
-      onToast?.(`Không thể áp dụng cập nhật: ${err.message}`, 'error');
+      onToast?.(`Không thể thực thi thao tác: ${err.message}`, 'error');
     } finally {
       setApplyingMsgId(null);
+    }
+  };
+
+  const handleSavePresentation = async (msg) => {
+    const projectCode = msg.projectCode || activeProject?.code || targetProject?.code;
+    if (!projectCode || !msg.presentation || savingPresentationMsgId) return;
+
+    setSavingPresentationMsgId(msg.id);
+    const agentKey = selectedAgentId;
+    try {
+      const res = await applyAiActions(projectCode, {
+        actions: [{ type: 'save_presentation', presentation: msg.presentation }],
+        actorName: 'AI Thuyết trình',
+      });
+      onStateUpdate?.(res);
+      setChatMap((prev) => ({
+        ...prev,
+        [agentKey]: (prev[agentKey] || currentChat).map((item) =>
+          item.id === msg.id ? { ...item, presentationSaved: true } : item
+        ),
+      }));
+      onToast?.(`Đã lưu bộ Slide vào Tab Ý tưởng của dự án ${projectCode}!`);
+    } catch (err) {
+      onToast?.(`Không thể lưu bộ Slide: ${err.message}`, 'error');
+    } finally {
+      setSavingPresentationMsgId(null);
     }
   };
 
@@ -836,16 +985,15 @@ export default function AiOfficeHub({
                   type="button"
                   disabled={pipelineRunning}
                   onClick={handleRunPipeline}
-                  title="Chạy tự động 4 AI liên hoàn: AI BA → AI Kiến trúc → AI Lập kế hoạch → AI Kiểm thử"
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-700 text-xs font-medium whitespace-nowrap transition-colors cursor-pointer disabled:opacity-60"
+                  title="Chạy dây chuyền 4 AI (BA → Kiến trúc → Kế hoạch → Kiểm thử)"
+                  aria-label="Chạy dây chuyền 4 AI"
+                  className="h-8 w-8 rounded-lg inline-flex items-center justify-center bg-[#E0EEFF] hover:bg-blue-100 text-[#2563EB] transition-colors cursor-pointer disabled:opacity-60"
                 >
                   {pipelineRunning ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <Loader2 className="w-4 h-4 animate-spin" />
                   ) : (
-                    <Workflow className="w-3.5 h-3.5" />
+                    <Workflow className="w-4 h-4" />
                   )}
-                  <span className="hidden md:inline">Dây chuyền 4 AI</span>
-                  <span className="md:hidden">4 AI</span>
                 </button>
               )}
 
@@ -853,22 +1001,24 @@ export default function AiOfficeHub({
                 <button
                   type="button"
                   onClick={() => onModeChange?.('chat')}
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg font-medium transition-colors cursor-pointer ${
-                    mode === 'chat' ? 'bg-white text-sky-700 shadow-2xs' : 'text-slate-500 hover:text-slate-700'
+                  title="Trò chuyện 1-1 với từng Trợ lý AI"
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg font-medium transition-colors cursor-pointer ${
+                    mode === 'chat' ? 'bg-white text-[#2563EB] shadow-2xs' : 'text-slate-500 hover:text-slate-700'
                   }`}
                 >
                   <MessageSquare className="w-3.5 h-3.5" />
-                  <span className="hidden sm:inline">Chat từng AI</span>
+                  <span className="hidden sm:inline">Trợ lý AI</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => onModeChange?.('warroom')}
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg font-medium transition-colors cursor-pointer ${
-                    mode === 'warroom' ? 'bg-white text-sky-700 shadow-2xs' : 'text-slate-500 hover:text-slate-700'
+                  title="Phòng làm việc chung của các AI"
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg font-medium transition-colors cursor-pointer ${
+                    mode === 'warroom' ? 'bg-white text-[#2563EB] shadow-2xs' : 'text-slate-500 hover:text-slate-700'
                   }`}
                 >
                   <Users className="w-3.5 h-3.5" />
-                  <span className="hidden sm:inline">Phòng chung</span>
+                  <span className="hidden sm:inline">Phòng AI</span>
                   {openCount > 0 && (
                     <span className="px-1.5 py-0.5 rounded-full bg-rose-50 text-rose-600 text-[10px] font-semibold">
                       {openCount}
@@ -884,19 +1034,22 @@ export default function AiOfficeHub({
                   setWebhookEnabled(Boolean(webhookConfig?.enabled));
                   setWebhookModalOpen(true);
                 }}
-                title="Cấu hình Webhook cảnh báo (Zalo / Telegram / Slack)"
-                className="relative p-1.5 rounded-lg text-slate-400 hover:text-sky-700 hover:bg-sky-50 transition-colors cursor-pointer"
+                title="Cài đặt Webhook cảnh báo (Zalo / Telegram / Slack)"
+                aria-label="Cài đặt Webhook"
+                className="relative h-8 w-8 rounded-lg inline-flex items-center justify-center text-slate-400 hover:text-[#2563EB] hover:bg-[#F2F6FB] transition-colors cursor-pointer"
               >
                 <Settings className="w-4 h-4" />
                 {webhookConfig?.enabled && webhookConfig?.url && (
-                  <span className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                  <span className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-emerald-500" />
                 )}
               </button>
 
               <button
                 type="button"
                 onClick={onClose}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 cursor-pointer"
+                title="Đóng"
+                aria-label="Đóng"
+                className="h-8 w-8 rounded-lg inline-flex items-center justify-center text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-colors cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -931,8 +1084,29 @@ export default function AiOfficeHub({
 
               {/* Active Agent Meta + Auto-Apply Toggle + Escalate Button */}
               <div className="px-5 py-2.5 bg-[#FAFBFD] border-b border-slate-100 flex items-center justify-between gap-2">
-                <div className="text-xs text-slate-500 truncate">
-                  <strong className="text-slate-700">{selectedAgent.name}:</strong> {selectedAgent.role}
+                <div className="flex items-center gap-2 text-xs text-slate-500 truncate min-w-0">
+                  <span className="truncate">
+                    <strong className="text-slate-700">{selectedAgent.name}:</strong> {selectedAgent.role}
+                  </span>
+                  {aiToolCatalog.length > 0 && (
+                    <span
+                      title={enabledToolsTooltip}
+                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold shrink-0 cursor-help ${
+                        enabledToolsForSelectedAgent.length > 0
+                          ? 'bg-[#E0EEFF] text-[#2563EB]'
+                          : 'bg-slate-100 text-slate-500'
+                      }`}
+                    >
+                      <Wrench className="w-2.5 h-2.5" />
+                      {enabledToolsForSelectedAgent.length} công cụ sẵn sàng
+                    </span>
+                  )}
+                  {selectedAgent.id === 'presenter' && (
+                    <span className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#E0EEFF] text-[#2563EB] text-[10px] font-semibold shrink-0">
+                      <Presentation className="w-3 h-3" />
+                      Trình chiếu Slide
+                    </span>
+                  )}
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
                   <label
@@ -951,10 +1125,11 @@ export default function AiOfficeHub({
                     type="button"
                     disabled={warRoomBusy}
                     onClick={escalateToWarRoom}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-700 text-[11px] font-medium whitespace-nowrap cursor-pointer transition-colors disabled:opacity-60"
+                    title="Báo vấn đề lên Phòng làm việc chung"
+                    aria-label="Báo vấn đề lên Phòng làm việc chung"
+                    className="h-8 w-8 rounded-lg inline-flex items-center justify-center bg-amber-50 hover:bg-amber-100 text-amber-700 cursor-pointer transition-colors disabled:opacity-60"
                   >
-                    <AlertTriangle className="w-3 h-3" />
-                    Báo lên Phòng chung
+                    <AlertTriangle className="w-4 h-4" />
                   </button>
                 </div>
               </div>
@@ -963,15 +1138,23 @@ export default function AiOfficeHub({
               <div className="flex-1 overflow-y-auto p-5 space-y-3 bg-[#F7F9FC]">
                 {currentChat.map((m) => {
                   const hasActions = m.from === 'ai' && Array.isArray(m.proposedActions) && m.proposedActions.length > 0;
+                  const hasPresentation =
+                    m.from === 'ai' &&
+                    m.presentation &&
+                    Array.isArray(m.presentation.slides) &&
+                    m.presentation.slides.length > 0;
                   const isApplied = Boolean(m.applied || m.autoApplied);
                   const isApplyingThis = applyingMsgId === m.id;
+                  const slideProjectCode = m.projectCode || activeProject?.code || targetProject?.code;
                   return (
                     <div
                       key={m.id}
                       className={`flex ${m.from === 'user' ? 'justify-end' : 'justify-start'}`}
                     >
                       <div
-                        className={`max-w-[85%] rounded-2xl px-4 py-3 text-xs leading-relaxed ${
+                        className={`${
+                          hasPresentation ? 'w-full max-w-[96%]' : 'max-w-[85%]'
+                        } rounded-2xl px-4 py-3 text-xs leading-relaxed ${
                           m.from === 'user'
                             ? 'bg-sky-500 text-white'
                             : 'bg-white border border-slate-200/70 text-slate-700 shadow-[0_1px_2px_rgba(15,23,42,0.03)]'
@@ -1000,63 +1183,168 @@ export default function AiOfficeHub({
 
                         <div className="whitespace-pre-line">{m.text}</div>
 
-                        {hasActions && (
-                          <div className="bg-[#FAFBFD] border border-slate-200/70 rounded-xl p-3 mt-2.5 space-y-2.5">
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="text-[11px] font-semibold text-slate-700">
-                                Đề xuất cập nhật dự án ({m.proposedActions.length})
-                              </span>
-                              {(m.projectCode || targetProject?.code) && (
-                                <span className="px-2 py-0.5 rounded-full bg-sky-50 text-sky-700 text-[10px] font-medium">
-                                  {m.projectCode || targetProject?.code}
-                                </span>
-                              )}
-                            </div>
+                        {hasPresentation && (
+                          <SlideDeckViewer
+                            presentation={m.presentation}
+                            compact
+                            modelUsed={m.modelUsed}
+                            saving={savingPresentationMsgId === m.id}
+                            saved={Boolean(m.presentationSaved)}
+                            onSaveToProject={
+                              slideProjectCode ? () => handleSavePresentation(m) : null
+                            }
+                          />
+                        )}
 
-                            <ul className="space-y-1.5">
-                              {m.proposedActions.map((act, idx) => (
-                                <li
-                                  key={idx}
-                                  className="flex items-start gap-2 text-[11.5px] text-slate-700 leading-snug"
-                                >
-                                  <span className="w-1.5 h-1.5 rounded-full bg-sky-500 mt-1.5 shrink-0" />
-                                  <span>{formatProposedAction(act)}</span>
-                                </li>
-                              ))}
-                            </ul>
-
-                            {m.notifyGroup && (
-                              <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-50 text-amber-700 text-[11px] font-medium">
-                                <AlertTriangle className="w-3 h-3 shrink-0" />
-                                <span>
-                                  Sẽ tự động báo lên Phòng làm việc chung:{' '}
-                                  {m.notifyReason || 'Phát hiện vướng mắc cần phối hợp'}
-                                </span>
-                              </div>
-                            )}
-
-                            <div className="pt-1 border-t border-slate-200/70 flex items-center justify-between gap-2">
-                              {isApplied ? (
-                                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 text-[11px] font-medium">
-                                  <CheckCircle2 className="w-3.5 h-3.5" />
-                                  Đã áp dụng vào dự án ✓
-                                </span>
-                              ) : (
-                                <button
-                                  type="button"
-                                  disabled={Boolean(applyingMsgId)}
-                                  onClick={() => handleApplyAiActions(m)}
-                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-sky-500 hover:bg-sky-600 text-white text-[11px] font-medium transition-colors cursor-pointer disabled:opacity-60"
-                                >
-                                  {isApplyingThis ? (
-                                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                                  ) : (
-                                    <CheckCircle2 className="w-3.5 h-3.5" />
+                        {hasActions && (() => {
+                          const totalActions = m.proposedActions.length;
+                          const checkedCount = m.proposedActions.filter((_, i) =>
+                            isActionChecked(m.id, i)
+                          ).length;
+                          const allChecked = checkedCount === totalActions;
+                          return (
+                            <div className="bg-[#FAFBFD] border border-slate-200/70 rounded-xl p-3 mt-2.5 space-y-2.5">
+                              <div className="flex items-center justify-between gap-2">
+                                <div className="flex items-center gap-1.5 min-w-0">
+                                  <Wrench className="w-3.5 h-3.5 text-[#2563EB] shrink-0" />
+                                  <span className="text-[11px] font-semibold text-slate-700 truncate">
+                                    Đề xuất thao tác hệ thống ({checkedCount}/{totalActions})
+                                  </span>
+                                </div>
+                                <div className="flex items-center gap-1.5 shrink-0">
+                                  {!isApplied && totalActions > 1 && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        toggleAllActionsForMsg(m.id, totalActions, !allChecked)
+                                      }
+                                      className="text-[10.5px] font-medium text-[#2563EB] hover:underline cursor-pointer"
+                                    >
+                                      {allChecked ? 'Bỏ chọn hết' : 'Chọn tất cả'}
+                                    </button>
                                   )}
-                                  Áp dụng vào dự án (1 click)
-                                </button>
+                                  {(m.projectCode || targetProject?.code) && (
+                                    <span className="px-2 py-0.5 rounded-full bg-[#E0EEFF] text-[#2563EB] text-[10px] font-semibold">
+                                      {m.projectCode || targetProject?.code}
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+
+                              <ul className="space-y-1.5">
+                                {m.proposedActions.map((act, idx) => {
+                                  const checked = isActionChecked(m.id, idx);
+                                  const toolId =
+                                    typeof act === 'object' && act
+                                      ? act.tool || act.type || act.action || ''
+                                      : '';
+                                  const previewText =
+                                    typeof act === 'object' && act ? act.preview || '' : '';
+                                  return (
+                                    <li key={act?.id || idx}>
+                                      <label
+                                        className={`flex items-start gap-2.5 rounded-xl border border-slate-200/70 px-2.5 py-2 transition-colors ${
+                                          isApplied || isApplyingThis
+                                            ? 'bg-white/70 cursor-default'
+                                            : checked
+                                              ? 'bg-white hover:bg-[#F2F6FB] cursor-pointer'
+                                              : 'bg-slate-50/70 opacity-65 hover:opacity-90 cursor-pointer'
+                                        }`}
+                                      >
+                                        <input
+                                          type="checkbox"
+                                          checked={checked}
+                                          disabled={isApplied || isApplyingThis}
+                                          onChange={() => toggleActionChecked(m.id, idx)}
+                                          className="mt-0.5 h-3.5 w-3.5 rounded border-slate-300 text-[#2563EB] focus:ring-[#2563EB] cursor-pointer disabled:cursor-default shrink-0"
+                                        />
+                                        <div className="min-w-0 flex-1 space-y-0.5">
+                                          <div className="flex flex-wrap items-center gap-1.5">
+                                            {toolId && (
+                                              <span className="font-mono text-[10px] font-semibold px-1.5 py-0.5 rounded bg-[#F2F6FB] text-[#2563EB]">
+                                                {toolId}
+                                              </span>
+                                            )}
+                                            <span className="text-[11.5px] font-medium text-slate-800 leading-snug">
+                                              {formatProposedAction(act)}
+                                            </span>
+                                          </div>
+                                          {previewText && (
+                                            <div className="text-[11px] text-slate-500 leading-snug">
+                                              {previewText}
+                                            </div>
+                                          )}
+                                        </div>
+                                      </label>
+                                    </li>
+                                  );
+                                })}
+                              </ul>
+
+                              {isApplied &&
+                                Array.isArray(m.appliedSummaries) &&
+                                m.appliedSummaries.length > 0 && (
+                                  <div className="rounded-xl bg-emerald-50/70 px-2.5 py-2 space-y-1">
+                                    {m.appliedSummaries.map((line, i) => (
+                                      <div
+                                        key={i}
+                                        className="flex items-start gap-1.5 text-[11px] text-emerald-700"
+                                      >
+                                        <CheckCircle2 className="w-3 h-3 mt-0.5 shrink-0" />
+                                        <span>{line}</span>
+                                      </div>
+                                    ))}
+                                  </div>
+                                )}
+
+                              {m.notifyGroup && (
+                                <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-50 text-amber-700 text-[11px] font-medium">
+                                  <AlertTriangle className="w-3 h-3 shrink-0" />
+                                  <span>
+                                    Sẽ tự động báo lên Phòng làm việc chung:{' '}
+                                    {m.notifyReason || 'Phát hiện vướng mắc cần phối hợp'}
+                                  </span>
+                                </div>
                               )}
+
+                              <div className="pt-1.5 border-t border-slate-200/70 flex items-center justify-between gap-2">
+                                {isApplied ? (
+                                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 text-[11px] font-medium">
+                                    <CheckCircle2 className="w-3.5 h-3.5" />
+                                    Đã thực thi lên hệ thống
+                                  </span>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    disabled={Boolean(applyingMsgId) || checkedCount === 0}
+                                    onClick={() => handleApplyAiActions(m)}
+                                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-[11px] font-medium transition-colors cursor-pointer disabled:opacity-50"
+                                  >
+                                    {isApplyingThis ? (
+                                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                    ) : (
+                                      <CheckCircle2 className="w-3.5 h-3.5" />
+                                    )}
+                                    Thực thi {checkedCount} thao tác lên hệ thống
+                                  </button>
+                                )}
+                              </div>
                             </div>
+                          );
+                        })()}
+
+                        {m.from === 'ai' && m.handoff && m.handoff.agentId && (
+                          <div className="mt-2.5 pt-2 border-t border-slate-100 flex items-center justify-between gap-2">
+                            <button
+                              type="button"
+                              disabled={chatLoading}
+                              onClick={() => handleHandoff(m.handoff)}
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#E0EEFF] hover:bg-blue-100 text-[#2563EB] text-[11px] font-semibold transition-colors cursor-pointer disabled:opacity-50"
+                            >
+                              <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                              <span>Bàn giao: {m.handoff.label || m.handoff.agentId}</span>
+                              <ArrowRight className="w-3.5 h-3.5 shrink-0" />
+                            </button>
                           </div>
                         )}
                       </div>
@@ -1126,8 +1414,9 @@ export default function AiOfficeHub({
                     type="button"
                     disabled={chatLoading}
                     onClick={() => chatFileInputRef.current?.click()}
-                    title="Đính kèm file báo cáo tiến độ (.md, .txt)"
-                    className="inline-flex items-center justify-center px-2.5 py-2 rounded-xl border border-slate-200/70 bg-[#FAFBFD] hover:bg-sky-50 hover:text-sky-700 hover:border-sky-200 text-slate-500 transition-colors cursor-pointer disabled:opacity-50"
+                    title="Đính kèm tệp (.md, .txt)"
+                    aria-label="Đính kèm tệp"
+                    className="h-9 w-9 shrink-0 inline-flex items-center justify-center rounded-xl border border-slate-200/70 bg-[#FAFBFD] hover:bg-[#F2F6FB] hover:text-[#2563EB] text-slate-500 transition-colors cursor-pointer disabled:opacity-50"
                   >
                     <Paperclip className="w-4 h-4" />
                   </button>
@@ -1139,21 +1428,24 @@ export default function AiOfficeHub({
                     placeholder={
                       attachedFile
                         ? `Ghi chú thêm cho file ${attachedFile.name} (hoặc bấm Gửi ngay)...`
-                        : `Hỏi ${selectedAgent.name} về ${activeProject?.code || 'dự án'}...`
+                        : selectedAgent.id === 'presenter'
+                          ? 'Yêu cầu AI Thuyết trình tạo bộ Slide trình bày, biểu đồ ROI hoặc dán ý tưởng...'
+                          : `Hỏi ${selectedAgent.name} về ${activeProject?.code || 'dự án'}...`
                     }
                     className="flex-1 rounded-xl border border-slate-200/70 bg-[#FAFBFD] px-3.5 py-2 text-xs text-slate-700 focus:outline-none focus:border-sky-300 focus:bg-white disabled:opacity-60"
                   />
                   <button
                     type="submit"
                     disabled={chatLoading || (!chatInput.trim() && !attachedFile)}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-sky-500 hover:bg-sky-600 text-white text-xs font-medium cursor-pointer transition-colors disabled:opacity-60"
+                    title="Gửi tin nhắn"
+                    aria-label="Gửi tin nhắn"
+                    className="h-9 w-9 shrink-0 inline-flex items-center justify-center rounded-xl bg-[#2563EB] hover:bg-[#1d4ed8] text-white cursor-pointer transition-colors disabled:opacity-50"
                   >
                     {chatLoading ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      <Loader2 className="w-4 h-4 animate-spin" />
                     ) : (
-                      <Send className="w-3.5 h-3.5" />
+                      <Send className="w-4 h-4" />
                     )}
-                    Gửi
                   </button>
                 </form>
               </div>
@@ -1170,9 +1462,11 @@ export default function AiOfficeHub({
                   <button
                     type="button"
                     onClick={() => setShowNewIssue((v) => !v)}
-                    className="px-2 py-1 rounded-lg bg-sky-50 hover:bg-sky-100 text-sky-700 text-[11px] font-medium cursor-pointer"
+                    title="Nêu vấn đề mới"
+                    aria-label="Nêu vấn đề mới"
+                    className="h-7 w-7 rounded-lg inline-flex items-center justify-center bg-[#E0EEFF] hover:bg-blue-100 text-[#2563EB] transition-colors cursor-pointer"
                   >
-                    + Nêu vấn đề
+                    <Plus className="w-3.5 h-3.5" />
                   </button>
                 </div>
 
@@ -1477,14 +1771,15 @@ export default function AiOfficeHub({
                         <button
                           type="submit"
                           disabled={warRoomBusy || !humanReply.trim()}
-                          className="inline-flex items-center gap-1 px-3.5 py-2 rounded-xl bg-sky-500 hover:bg-sky-600 text-white text-xs font-medium cursor-pointer disabled:opacity-60"
+                          title="Gửi trao đổi"
+                          aria-label="Gửi trao đổi"
+                          className="h-9 w-9 shrink-0 inline-flex items-center justify-center rounded-xl bg-[#2563EB] hover:bg-[#1d4ed8] text-white cursor-pointer transition-colors disabled:opacity-50"
                         >
                           {warRoomBusy ? (
-                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            <Loader2 className="w-4 h-4 animate-spin" />
                           ) : (
-                            <Send className="w-3.5 h-3.5" />
+                            <Send className="w-4 h-4" />
                           )}
-                          Gửi
                         </button>
                       </form>
                     </div>
