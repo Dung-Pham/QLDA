@@ -2,7 +2,8 @@
 
 > **Tài liệu trình bày Đối tác & Ban quản lý**  
 > - **Bản Thiết kế & Demo Tương tác (mở trên trình duyệt):** [`docs/thiet-ke-he-thong-QLDA.html`](./thiet-ke-he-thong-QLDA.html)  
-> - **Kiến trúc Bộ Kỹ năng Văn phòng AI:** [`ai-agents/AI-SKILLS-ARCHITECTURE.md`](../ai-agents/AI-SKILLS-ARCHITECTURE.md)
+> - **Kiến trúc Bộ Kỹ năng Văn phòng AI:** [`ai-agents/AI-SKILLS-ARCHITECTURE.md`](../ai-agents/AI-SKILLS-ARCHITECTURE.md)  
+> - **Quy trình sơ đồ phân tích và kế hoạch đang chạy:** [`docs/QUY-TRINH-PHAN-TICH-VA-KE-HOACH.md`](./QUY-TRINH-PHAN-TICH-VA-KE-HOACH.md)
 
 ---
 
@@ -62,8 +63,8 @@ QLDA Portal
 └── Cây Dự án (Mọi thứ gói gọn 100% bên trong từng dự án)
     ├── 0. Ý tưởng & Trình bày AI (Nạp ý tưởng → AI trình bày → Thu & tổng hợp góp ý → Chốt)
     ├── 1. Tổng quan & Chức năng (Why/What/Goal • Chức năng + AC • Next Gate • On Hold)
-    ├── 2. Phân tích, Sơ đồ & Kiến trúc (UI Wireframe • Swimlane • Kiến trúc & ERD riêng • Scope)
-    ├── 3. Đầu việc, Phân công & Gantt (Đầu việc + Lọc Phòng ban • Gantt phụ thuộc • Kanban 5 cột)
+    ├── 2. Phân tích, Sơ đồ & Kiến trúc (Wireframe • Use case • Luồng • Swimlane • Sequence • MVC/4 tầng • ERD Crow’s foot • Scope)
+    ├── 3. Đầu việc, Phân công & Gantt (Đầu việc • Gantt phụ thuộc • Kanban • Nhân sự • RACI)
     ├── 4. Kiểm thử & Nghiệm thu (Checklist 1-1 theo AC • Ký Nghiệm thu V1 • Hotfix V1.0.1 • Lỗi 5 nhãn)
     ├── 5. Phiên bản & Change Req (V1 / V1.0.1 / V1.1 / V2 • Tạo & Duyệt CR nối ngược Chức năng)
     └── 6. Báo cáo, Trao đổi & Lịch sử (KPI chờ • Bình luận & Quyết định • Audit Log chỉ đọc)
@@ -73,7 +74,8 @@ QLDA Portal
 
 ## 6. Công nghệ & Lộ trình triển khai
 
-- **Tech Stack:** `Laravel` + `Filament` (Livewire & Tailwind CSS) + `MySQL` + `API/MCP Layer` cho Văn phòng AI Bots.
+- **Tech stack đang chạy:** React 19 + Vite 6 + Tailwind 4 (`app/client`) và Express (`app/server`). Dữ liệu mặc định là SQLite `app/server/data/qlda.sqlite`. Schema MySQL nằm ở `app/server/src/db/schema.sql` và chỉ dùng khi `.env` chọn MySQL.
+- Bản nháp đầu từng ghi Laravel + Filament. Code trong repo không dùng stack đó.
 - **Lộ trình:**
   - **Giai đoạn 1 (Sprint 1 ngày — MVP):** Đăng nhập, 4 nhóm quyền, Dashboard, Cây Dự án, Đầu việc/Kanban/Gantt cơ bản, Tài liệu & Xác nhận, UAT 5 nhãn, Audit Log.
   - **Giai đoạn 2:** Cổng Nạp Ý tưởng & AI Bots (BA/SA/PM/QA), Mẫu Nhanh/Chuẩn, Hotfix, Đa phòng ban phối hợp, Nhắc việc Zalo/Email.

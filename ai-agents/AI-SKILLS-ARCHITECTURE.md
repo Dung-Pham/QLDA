@@ -53,13 +53,13 @@ flowchart TD
 - **Bộ kỹ năng (Skills):**
   - `brd-prd-authoring`: Chuẩn hóa bài toán, phân rã danh sách Chức năng (`F-01`, `F-02`...) theo phiên bản (`V1/V1.1/V2`) và viết **Tiêu chí nghiệm thu đo được (AC)**.
   - `wireframe-ux-design`: Phác thảo giao diện mẫu (Wireframe) cho phòng ban kiểm chứng trực quan.
-  - `process-and-architecture`: Vẽ **Sơ đồ Swimlane 3 bên**, thiết kế **Kiến trúc 4 tầng** và **ERD cơ sở dữ liệu** riêng cho bài toán của dự án.
+  - `process-and-architecture`: Vẽ **use case, luồng hoạt động, Swimlane 3 làn, sequence một kịch bản, MVC hoặc 4 tầng, ERD Crow’s foot**. Ký hiệu và công cụ ghi mô hình: [`docs/QUY-TRINH-PHAN-TICH-VA-KE-HOACH.md`](../docs/QUY-TRINH-PHAN-TICH-VA-KE-HOACH.md).
 - **Cổng con người:** Tech Lead duyệt kỹ thuật; Đối tác duyệt Scope & Giao diện mẫu.
 
 ### 3. AI Bot Lập kế hoạch & Quản lý Dự án (`ai-pm`) — *Chặng 2 (Bước 2 & Xuyên suốt)*
 - **Nhiệm vụ:** Chuyển hóa Thiết kế đã duyệt thành kế hoạch thực thi cụ thể và giám sát tiến độ.
 - **Bộ kỹ năng (Skills):**
-  - `wbs-and-sprint-planning`: Chia nhỏ từng Chức năng thành User Stories/Đầu việc cho cả 2 phía (*Công nghệ* và *Phòng ban*), gắn phụ thuộc (`depends_on`) và ước lượng Story Points.
+  - `wbs-and-sprint-planning`: Chia nhỏ từng Chức năng thành đầu việc cho cả 2 phía (*Công nghệ* và *Phòng ban*), gắn phụ thuộc và ước lượng. Sau WBS thì lập **RACI**, mỗi việc đúng một người duyệt (A).
   - `gantt-and-kanban-sync`: Tự động tính ngày bắt đầu/kết thúc, vẽ **Biểu đồ Gantt** và đồng bộ **Bảng Kanban**.
   - `sla-and-reporting`: Theo dõi *Bóng đang ở bên nào*, cảnh báo quá hạn (tự đóng băng SLA khi `On Hold`), gửi link nhắc duyệt Zalo/Email và xuất **Báo cáo tuần** cho Ban quản lý.
 - **Cổng con người:** Quản lý / Tech Lead bấm **Duyệt Kế hoạch & Phân công**.
