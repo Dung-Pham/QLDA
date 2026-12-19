@@ -43,6 +43,7 @@ export const AI_AGENTS = [
     pill: 'bg-sky-50 text-sky-700',
     dot: 'bg-sky-500',
     quickPrompts: [
+      'Tạo ít nhất 10 slide, mỗi tính năng một trang, theo phân tích thiết kế của dự án này',
       'Tạo bộ Slide trình bày 6 trang kèm biểu đồ ROI cho Ban Giám đốc',
       'Tóm tắt ý tưởng dự án này cho Ban Giám đốc',
       'Nêu các điểm cần làm rõ trước khi chốt ý tưởng',
@@ -166,6 +167,21 @@ const PIPELINE_STEPS_META = [
     fallback: 'Đã đồng bộ bộ Test Case theo AC mới nhất và cập nhật điều kiện mở cổng UAT.',
   },
 ];
+
+function inferStanceKey(text) {
+  const value = String(text || '').toLowerCase();
+  if (/phản đối|không nên|ngoài phạm vi|từ chối/.test(value)) return 'disagree';
+  if (/cảnh báo|rủi ro|lỗi|chưa |cần bổ sung|trễ|nếu không/.test(value)) return 'caution';
+  if (/đề xuất|xác nhận|khuyến nghị|nên /.test(value)) return 'agree';
+  return null;
+}
+
+function threadProposal(thread) {
+  if (thread?.proposal) return thread.proposal;
+  const messages = thread?.messages || [];
+  const picked = [...messages].reverse().find((message) => /đề xuất|khuyến nghị/i.test(message.text || ''));
+  return picked?.text || 'Chưa có phương án được chốt. Đọc các ý kiến bên dưới trước khi quyết định.';
+}
 
 function getStanceMeta(stance) {
   if (!stance) return null;
@@ -472,12 +488,19 @@ export default function AiOfficeHub({
   const engineMeta = useMemo(() => getEngineMeta(aiEngine), [aiEngine]);
 
   const consensusStats = useMemo(() => {
-    const counts = { agree: 0, caution: 0, disagree: 0 };
+    const counts = { agree: 0, caution: 0, disagree: 0, inferred: false };
     const msgs = activeThread?.messages || [];
     for (const m of msgs) {
       const isHuman = Boolean(m.isHuman || m.senderId === 'human' || m.agentId === 'human');
       if (isHuman) continue;
-      const meta = getStanceMeta(m.stance);
+      let meta = getStanceMeta(m.stance);
+      if (!meta) {
+        const key = inferStanceKey(m.text);
+        if (key) {
+          meta = { key };
+          counts.inferred = true;
+        }
+      }
       if (meta && counts[meta.key] !== undefined) {
         counts[meta.key] += 1;
       }
@@ -620,6 +643,18 @@ export default function AiOfficeHub({
     }
     setChatLoading(true);
 
+    const history = (baseHistory || [])
+      .filter((item) => !String(item.id || '').startsWith('welcome-'))
+      .slice(-8)
+      .map((item) => ({
+        role: item.from === 'user' ? 'user' : 'assistant',
+        text: String(item.text || '').slice(0, 420),
+        slideCount: Array.isArray(item.presentation?.slides) ? item.presentation.slides.length : 0,
+        slideTitles: Array.isArray(item.presentation?.slides)
+          ? item.presentation.slides.map((slide) => slide.title).filter(Boolean).slice(0, 12)
+          : [],
+      }));
+
     try {
       const res = await chatWithAi({
         agentId: agentKey,
@@ -628,6 +663,7 @@ export default function AiOfficeHub({
         fileText: currentFile?.text || '',
         fileName: currentFile?.name || '',
         autoApply,
+        history,
       });
       const replyText =
         res?.reply ||
@@ -1632,7 +1668,7 @@ export default function AiOfficeHub({
                           <div>
                             <span className="font-medium text-slate-700">Phương án đề xuất: </span>
                             <span>
-                              {activeThread.proposal || 'Nhóm AI đang tổng hợp phương án đề xuất.'}
+                              {threadProposal(activeThread)}
                             </span>
                           </div>
                           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] pt-0.5 border-t border-slate-100">
@@ -1655,7 +1691,7 @@ export default function AiOfficeHub({
                           </div>
                           <div className="flex flex-wrap items-center gap-1.5 pt-1.5 border-t border-slate-100">
                             <span className="text-[11px] font-medium text-slate-500 mr-0.5">
-                              Đồng thuận AI:
+                              {consensusStats.inferred ? 'Nhận định từ nội dung:' : 'Phiếu đã chốt:'}
                             </span>
                             <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10.5px] font-medium text-emerald-700">
                               <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />

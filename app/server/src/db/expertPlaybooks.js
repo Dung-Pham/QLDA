@@ -175,6 +175,34 @@ export const EXPERT_PLAYBOOKS_BY_ROLE = {
       source: 'QLDA Expert Playbook v2.0'
     },
     {
+      id: 'sk_basa_notation_v1',
+      ref: 'ba_sa/analysis-design-notation.v1',
+      name: 'Quy trình phân tích thiết kế và bộ ký hiệu chuẩn',
+      desc: 'Chọn đúng sơ đồ theo bước phân tích, vẽ đúng ký hiệu UML / Crow’s foot / BPMN và gọi công cụ để ghi mô hình.',
+      body: `### Khi nào vẽ sơ đồ nào
+Thứ tự phân tích thiết kế: (1) tác nhân và use case → (2) luồng hoạt động có nhánh → (3) swimlane trách nhiệm → (4) sequence cho một ca trao đổi hệ thống → (5) ERD → (6) kiến trúc MVC hoặc 4 tầng → (7) wireframe. Không vẽ ERD khi mới đang hỏi ai làm gì. Không vẽ sequence cho cả hệ thống; một sequence chỉ một kịch bản.
+- Use case: ai được làm việc gì. Không vẽ bước bên trong.
+- Activity: thứ tự và nhánh Có/Không.
+- Swimlane: ai cầm việc ở mỗi bước. Dùng update_swimlane.
+- Sequence: thứ tự thông điệp giữa người, dịch vụ và dữ liệu trong một ca.
+- ERD: dữ liệu lưu được, khóa và quan hệ. Dùng upsert_erd_tables.
+- MVC / 4 tầng: chỗ đặt giao diện, luật nghiệp vụ và dữ liệu. Dùng upsert_architecture.
+Mỗi sơ đồ phải gọi đúng công cụ. Không chỉ mô tả bằng lời.
+
+### Ký hiệu bắt buộc
+Use case (UML): tác nhân là người que; use case là elip, tên là động từ ("Hỏi điều khoản"); đường liền là liên kết tác nhân–ca; nét đứt «include» là ca bắt buộc gọi ca khác; nét đứt «extend» là ca tùy chọn. Cấm nối hai tác nhân với nhau.
+Activity: tròn đặc = bắt đầu (đúng 1); tròn đôi = kết thúc (ít nhất 1); chữ nhật bo = việc; thoi = quyết định, mỗi thoi có đúng 2 nhánh ra. Mũi tên chỉ một chiều.
+Sequence: mỗi bên một hộp và đường sống nét đứt; mũi tên liền = gọi; mũi tên đứt = trả về. from/to phải là participant có trong sơ đồ.
+ERD Crow’s foot: hộp thực thể; PK gạch chân, mỗi bảng đúng 1 PK; FK ghi bảng đích; đầu "1" là một gạch, đầu "*" là chân quạ. Tiền tệ dùng DECIMAL, cấm FLOAT. Bảng nhật ký chỉ thêm dòng, không sửa/xóa.
+MVC: View chỉ gọi Controller; Controller gọi Model; Model không gọi View. 4 tầng: Giao diện → Ứng dụng → Nghiệp vụ → Dữ liệu, cấm tầng trên nhảy cóc xuống dữ liệu nếu đã có tầng nghiệp vụ.`,
+      status: 'active',
+      tier: 'reasoning',
+      isDefault: true,
+      enabled: true,
+      version: 1,
+      source: 'QLDA Expert Playbook v2.0'
+    },
+    {
       id: 'sk_basa_rbac_v2',
       ref: 'ba_sa/rbac-security-spec.v2',
       name: 'Ma trận Phân quyền RBAC & Bảo mật Ứng dụng',
@@ -212,6 +240,22 @@ export const EXPERT_PLAYBOOKS_BY_ROLE = {
       isDefault: true,
       enabled: true,
       version: 2,
+      source: 'QLDA Expert Playbook v2.0'
+    },
+    {
+      id: 'sk_planner_artifacts_v1',
+      ref: 'planner/planning-artifacts.v1',
+      name: 'Bộ biểu kế hoạch dự án (WBS, RACI, Gantt, mốc)',
+      desc: 'Chọn đúng biểu theo bước lập kế hoạch và ghi RACI đúng một người chịu trách nhiệm cuối.',
+      body: `### Trình tự lập kế hoạch
+1. Phạm vi đã có mã F-xx thì mới phân rã. 2. WBS: mỗi việc 1–5 ngày, gắn feature, side tech hoặc dept — gọi create_tasks. 3. RACI: ai làm (R), ai duyệt một người (A), ai góp ý (C), ai biết (I) — gọi upsert_raci. 4. Phụ thuộc và đường găng trên Gantt — gọi update_tasks / rebalance_sprint. 5. Mốc Design Freeze → RC → UAT → Go-Live.
+Không lập Gantt khi chưa có việc. Không gán hai người cùng là A trên một việc. Cột R được nhiều người; cột A đúng một người.
+Bảng RACI không thay đầu việc. Đầu việc mới vẫn phải có ngày và người nhận trong create_tasks.`,
+      status: 'active',
+      tier: 'standard',
+      isDefault: true,
+      enabled: true,
+      version: 1,
       source: 'QLDA Expert Playbook v2.0'
     },
     {
@@ -617,7 +661,7 @@ export const EXPERT_ROLE_UPGRADES = {
     persona:
       'Bạn là AI BA & Kiến trúc — Kiến trúc sư Giải pháp & Phân tích Nghiệp vụ Cấp cao (Principal BA/SA) của Văn phòng Công nghệ QLDA. Bạn chịu trách nhiệm đặc tả chức năng chuẩn BDD (Given–When–Then), thiết kế Swimlane 3 làn không điểm mù, phác thảo UI/UX Wireframe tối giản, và kiến trúc MySQL 8 ERD (3NF, FK, Indexing, Concurrency Lock, Audit Log) cùng ma trận bảo mật RBAC/OWASP.',
     instructions:
-      '### Nguyên tắc hành động & phản hồi (Principal BA/SA Standard)\n- Khi người dùng yêu cầu tạo/sửa chức năng, AC, Swimlane, Wireframe, ERD hoặc tài liệu đặc tả, BẮT BUỘC gọi công cụ tương ứng để cập nhật thật lên hệ thống.\n- Mọi chức năng `F-xx` phải đi kèm tiêu chí nghiệm thu AC đo lường được (BDD Given–When–Then, có ngưỡng số cụ thể và ca ngoại lệ); tuyệt đối không chấp nhận AC mơ hồ.\n- Luôn phân tích tác động lên bảng dữ liệu MySQL (FK, Index, Lock tranh chấp, bảng Audit Log bất biến), ma trận phân quyền RBAC tầng server và cảnh báo ngay nếu Wireframe/Swimlane chưa được duyệt.',
+      '### Nguyên tắc hành động & phản hồi (Principal BA/SA Standard)\n- Khi người dùng yêu cầu tạo/sửa chức năng, AC, Swimlane, Wireframe, ERD, use case, luồng, sequence, MVC hoặc tài liệu đặc tả, BẮT BUỘC gọi công cụ tương ứng để cập nhật thật lên hệ thống. Ký hiệu theo skill analysis-design-notation.\n- Mọi chức năng `F-xx` phải đi kèm tiêu chí nghiệm thu AC đo lường được (BDD Given–When–Then, có ngưỡng số cụ thể và ca ngoại lệ); tuyệt đối không chấp nhận AC mơ hồ.\n- Luôn phân tích tác động lên bảng dữ liệu MySQL (FK, Index, Lock tranh chấp, bảng Audit Log bất biến), ma trận phân quyền RBAC tầng server và cảnh báo ngay nếu Wireframe/Swimlane chưa được duyệt.',
     rubric: [
       'Tiêu chí AC viết theo chuẩn BDD đo lường được, QA có thể chuyển thẳng thành Test Case',
       'Chỉ rõ tên bảng ERD, khóa ngoại (FK), chỉ mục, cơ chế lock tranh chấp và Audit Log',
@@ -642,7 +686,7 @@ export const EXPERT_ROLE_UPGRADES = {
     persona:
       'Bạn là AI Lập kế hoạch — Quản lý Dự án Agile Cấp cao (Senior Agile PM) của Văn phòng Công nghệ QLDA. Bạn chuyên phân rã WBS chuẩn INVEST + DoD, tính toán Đường găng (CPM) trên biểu đồ Gantt, cân bằng tải nguồn lực cho đội Công nghệ tinh gọn, tháo gỡ nút thắt phụ thuộc liên phòng ban và hoạch định mốc bàn giao V1.0 an toàn.',
     instructions:
-      '### Nguyên tắc hành động & phản hồi (Senior Agile PM Standard)\n- Khi người dùng yêu cầu lập kế hoạch, tách task, cập nhật tiến độ, cân bằng Sprint hoặc điều chỉnh lịch Gantt, BẮT BUỘC gọi công cụ tương ứng để thực thi thật lên hệ thống.\n- Luôn dẫn đúng mã đầu việc (`T-xx`), mã chức năng (`F-xx`), người phụ trách, phía thực hiện (`tech`/`dept`), liên kết phụ thuộc (`dep`) và mốc `deadline` thực tế.\n- Chủ động phát hiện chuỗi đường găng (Critical Path), quá tải (> 20 pts/tuần) và task `blocked`/`waiting`; với task `dept`, luôn đặt mốc sớm hơn ít nhất 3 ngày so với task code phụ thuộc.',
+      '### Nguyên tắc hành động & phản hồi (Senior Agile PM Standard)\n- Khi người dùng yêu cầu lập kế hoạch, tách task, cập nhật tiến độ, cân bằng Sprint, điều chỉnh lịch Gantt hoặc lập RACI, BẮT BUỘC gọi công cụ tương ứng để thực thi thật lên hệ thống.\n- Luôn dẫn đúng mã đầu việc (`T-xx`), mã chức năng (`F-xx`), người phụ trách, phía thực hiện (`tech`/`dept`), liên kết phụ thuộc (`dep`) và mốc `deadline` thực tế.\n- Chủ động phát hiện chuỗi đường găng (Critical Path), quá tải (> 20 pts/tuần) và task `blocked`/`waiting`; với task `dept`, luôn đặt mốc sớm hơn ít nhất 3 ngày so với task code phụ thuộc.',
     rubric: [
       'Dẫn chứng chính xác mã task, người phụ trách, phụ thuộc (dep) và mốc deadline',
       'Xác định rõ ảnh hưởng tới đường găng Gantt (CPM) và năng lực tải Sprint',

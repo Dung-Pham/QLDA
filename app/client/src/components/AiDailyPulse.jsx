@@ -12,6 +12,14 @@ import {
 } from 'lucide-react';
 import { calcProjectProgress } from './ProjectCoreTabs';
 import { InfoTip } from './ContextualComment';
+import {
+  daysPastDeadline,
+  formatViDate,
+  intakeNeedsDecision,
+  projectIsOverdue,
+  taskIsOverdue,
+  v1SignoffReady,
+} from '../dates';
 
 const CARD_CLS =
   'bg-white border border-slate-200/70 rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.03)]';
@@ -23,9 +31,7 @@ function formatTimeNow() {
 }
 
 function isIntakePending(req) {
-  if (typeof req?.pending === 'boolean') return req.pending;
-  if (req?.createdProjectCode) return false;
-  return !/chấp nhận|backlog|từ chối|đã duyệt/i.test(String(req?.status || ''));
+  return intakeNeedsDecision(req);
 }
 
 function computeProjectHealth(project) {
@@ -37,17 +43,15 @@ function computeProjectHealth(project) {
   const activeCount = items.filter((i) => i.status === 'doing' || i.status === 'review').length;
   const waitingCount = items.filter((i) => i.status === 'waiting').length;
   const blockedCount = items.filter((i) => i.status === 'blocked').length;
-  const lateCount = items.filter(
-    (i) =>
-      i.late === true ||
-      (i.status !== 'done' && /trễ|quá hạn|overdue/i.test(String(i.sla || i.note || '')))
-  ).length;
+  const lateCount = items.filter((i) => i.late === true || taskIsOverdue(i)).length;
+  const overdueDays = projectIsOverdue(project) ? daysPastDeadline(project.deadline) : 0;
 
   const slaPenalty =
     project?.waitingClass === 'b-red' ? 12 : project?.waitingClass === 'b-amber' ? 6 : 0;
 
-  let score = total > 0 ? Math.round(62 + progress * 0.38) : 76;
-  score -= blockedCount * 14 + waitingCount * 8 + lateCount * 10 + slaPenalty;
+  let score = total > 0 ? Math.round(progress) : 50;
+  score -= blockedCount * 14 + waitingCount * 8 + lateCount * 8 + slaPenalty;
+  if (overdueDays > 0) score -= Math.min(40, 18 + Math.floor(overdueDays / 30));
 
   if (project?.onHold) {
     score = Math.min(score - 12, 54);
@@ -60,8 +64,8 @@ function computeProjectHealth(project) {
   let badgeCls = 'bg-emerald-50 text-emerald-700';
   let barCls = 'bg-emerald-400';
 
-  if (score < 58) {
-    statusLabel = 'Nguy cơ trễ';
+  if (overdueDays > 0 || score < 58) {
+    statusLabel = overdueDays > 0 ? `Trễ ${overdueDays} ngày` : 'Nguy cơ trễ';
     statusKey = 'risk';
     badgeCls = 'bg-rose-50 text-rose-700';
     barCls = 'bg-rose-400';
@@ -82,6 +86,7 @@ function computeProjectHealth(project) {
     waitingCount,
     blockedCount,
     lateCount,
+    overdueDays,
     statusLabel,
     statusKey,
     badgeCls,
@@ -204,18 +209,36 @@ export default function AiDailyPulse({
       (m) =>
         !usedProjectCodes.has(m.project.code) &&
         !m.project.onHold &&
-        m.progress >= 65 &&
-        !m.project.signoff?.approved
+        v1SignoffReady(m.project) &&
+        !m.project.signedOff
+    );
+    const signoffBlocked = projectMetrics.find(
+      (m) => !usedProjectCodes.has(m.project.code) && !m.project.onHold && !v1SignoffReady(m.project) && m.progress >= 40
     );
     if (signoffReady) {
       usedProjectCodes.add(signoffReady.project.code);
       const p = signoffReady.project;
       insights.push({
         id: 'insight-signoff',
-        priority: 'Sẵn sàng chốt V1',
+        priority: 'Đủ điều kiện ký V1',
         badgeCls: 'bg-emerald-50 text-emerald-700',
-        title: `Đẩy nhanh kiểm thử & nghiệm thu V1 cho ${p.code}`,
-        detail: `${p.name} đã đạt ${signoffReady.progress}% tiến độ (Hạn V1: ${p.deadline || 'chưa ấn định'}). Nên rà soát các đầu việc còn lại và chuẩn bị biên bản nghiệm thu cùng ${p.dept}.`,
+        title: `${p.code} đã đủ tiêu chí AC của V1`,
+        detail: `${p.name} có thể mở cổng ký. Hạn V1: ${formatViDate(p.deadline)}.`,
+        projectCode: p.code,
+        ctaLabel: `Mở ${p.code}`,
+      });
+    } else if (signoffBlocked) {
+      usedProjectCodes.add(signoffBlocked.project.code);
+      const p = signoffBlocked.project;
+      const lateText = signoffBlocked.overdueDays
+        ? ` Đã trễ ${signoffBlocked.overdueDays} ngày so với hạn ${formatViDate(p.deadline)}.`
+        : '';
+      insights.push({
+        id: 'insight-signoff-blocked',
+        priority: 'Chưa được ký V1',
+        badgeCls: 'bg-amber-50 text-amber-700',
+        title: `${p.code} chưa đủ tiêu chí để nghiệm thu`,
+        detail: `${p.name} mới xong ${signoffBlocked.progress}% đầu việc.${lateText} Không gọi đây là sẵn sàng chốt.`,
         projectCode: p.code,
         ctaLabel: `Mở ${p.code}`,
       });
@@ -277,7 +300,7 @@ export default function AiDailyPulse({
         priority: 'Trạng thái ổn định',
         badgeCls: 'bg-emerald-50 text-emerald-700',
         title: 'Chưa ghi nhận điểm nghẽn nào trong phạm vi quản lý',
-        detail: 'Tất cả dự án hiện tại đều đang vận hành ổn định. Bạn có thể chạy lại quét AI bất cứ lúc nào khi có cập nhật mới.',
+        detail: 'Trong phạm vi đang xem không có điểm nghẽn mới. Bấm Làm mới số liệu khi dữ liệu thay đổi.',
         projectCode: null,
         ctaLabel: null,
       });
@@ -293,7 +316,7 @@ export default function AiDailyPulse({
       setLastScannedAt(now);
       setIsScanning(false);
       onToast?.(
-        `Đã quét AI xong: Điểm sức khỏe ${portfolioHealth}/100 • ${onTrackCount} tốt, ${atRiskCount} cần chú ý`
+        `Đã tính lại từ dữ liệu trên màn hình: ${portfolioHealth}/100 • ${onTrackCount} trong hạn, ${atRiskCount} cần chú ý. Không gọi mô hình AI.`
       );
     }, 260);
   };
@@ -389,7 +412,7 @@ export default function AiDailyPulse({
                     {portfolioHealth}
                   </span>
                   <span className="text-xs font-medium text-slate-400">/ 100</span>
-                  <span className="ml-1 text-[11px] text-slate-400">• Quét lúc {lastScannedAt}</span>
+                  <span className="ml-1 text-[11px] text-slate-400">• Tính lúc {lastScannedAt}</span>
                 </div>
               </div>
             </div>
@@ -400,7 +423,7 @@ export default function AiDailyPulse({
               <div className="flex items-center gap-2 rounded-xl bg-emerald-50/70 px-3 py-2">
                 <CheckCircle2 className="h-4 w-4 text-emerald-600" />
                 <div>
-                  <div className="text-[11px] text-emerald-700/80">Đúng tiến độ</div>
+                  <div className="text-[11px] text-emerald-700/80">Trong hạn</div>
                   <div className="text-sm font-semibold text-emerald-700">{onTrackCount} dự án</div>
                 </div>
               </div>
@@ -423,7 +446,7 @@ export default function AiDailyPulse({
               className="inline-flex items-center gap-1.5 rounded-xl bg-sky-500 hover:bg-sky-600 px-3.5 py-2 text-xs font-medium text-white transition disabled:opacity-60 cursor-pointer"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${isScanning ? 'animate-spin' : ''}`} />
-              Chạy quét AI Hôm nay
+              Làm mới số liệu
             </button>
 
             <button
@@ -444,7 +467,7 @@ export default function AiDailyPulse({
           <div className="flex items-center gap-2 text-sm font-semibold text-slate-800">
             <Sparkles className="h-4 w-4 text-sky-500" />
             <span>3 Khuyến nghị Hành động Hôm nay của AI</span>
-            <InfoTip text="Tự động phân tích theo thời gian thực từ các đầu việc bị chặn, chờ phản hồi SLA, yêu cầu tiếp nhận mới và mức độ sẵn sàng nghiệm thu V1." />
+            <InfoTip text="Các thẻ này tính từ dữ liệu đang có trên máy: hạn, trạng thái đầu việc và cổng nghiệm thu. Không phải một lượt gọi mô hình AI." />
           </div>
         </div>
 

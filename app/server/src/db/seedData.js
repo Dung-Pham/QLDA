@@ -1195,6 +1195,10 @@ export function defaultAiRoles() {
         'update_swimlane',
         'update_wireframe',
         'upsert_erd_tables',
+        'upsert_use_cases',
+        'upsert_activity',
+        'upsert_sequence',
+        'upsert_architecture',
         'create_document'
       ],
       disabledTools: [],
@@ -1239,7 +1243,8 @@ export function defaultAiRoles() {
         'update_tasks',
         'delete_tasks',
         'rebalance_sprint',
-        'update_project_schedule'
+        'update_project_schedule',
+        'upsert_raci'
       ],
       disabledTools: [],
       quickPrompts: [

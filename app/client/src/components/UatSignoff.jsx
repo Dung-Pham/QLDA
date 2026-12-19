@@ -550,6 +550,7 @@ export default function UatSignoff({
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
+          {role !== 'dept' && (
           <button
             type="button"
             onClick={() => onRunAi?.('qa')}
@@ -558,6 +559,7 @@ export default function UatSignoff({
             <Wand2 className="w-3.5 h-3.5 text-sky-500" />
             <span>Sinh Test Case</span>
           </button>
+          )}
           <button
             type="button"
             onClick={() => setShowFeedbackModal(true)}
@@ -601,6 +603,13 @@ export default function UatSignoff({
       {/* TAB 0: 1-1 AC Checklist + Sign-off Gate */}
       {activeTab === 0 && (
         <div className="space-y-4">
+          {/50 câu/.test(JSON.stringify(project.docs || []) + JSON.stringify(project.comments || [])) &&
+            v1Features.length < 10 && (
+              <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs leading-relaxed text-amber-800">
+                Hồ sơ nhắc bộ 50 câu hỏi vàng, nhưng bảng bên dưới chỉ có {v1Features.length} tiêu chí AC của V1.
+                Con số 42/50 trong phần góp ý không gắn với bảng này. Chỉ ký khi đủ các dòng AC, không ký theo slide.
+              </div>
+            )}
           <div data-comment-zone="Checklist Nghiệm thu AC" className={`${CARD_CLS} overflow-hidden`}>
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse">
@@ -671,18 +680,21 @@ export default function UatSignoff({
                                 count={countComments(loc)}
                                 onOpenComment={onOpenComment}
                               />
+                              {uatState === 'passed' ? (
+                                <span className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-emerald-50 text-xs font-medium text-emerald-700">
+                                  <CheckCircle2 className="w-3.5 h-3.5" />
+                                  Đã đạt
+                                </span>
+                              ) : (
                               <button
                                 type="button"
                                 onClick={() => handleMarkPass(feat)}
-                                className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-medium transition-colors cursor-pointer ${
-                                  uatState === 'passed'
-                                    ? 'bg-emerald-500 text-white'
-                                    : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700'
-                                }`}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-medium transition-colors cursor-pointer bg-emerald-50 hover:bg-emerald-100 text-emerald-700"
                               >
                                 <CheckCircle2 className="w-3.5 h-3.5" />
                                 <span>Đạt ✓</span>
                               </button>
+                              )}
                               <button
                                 type="button"
                                 onClick={() => handleReportBug(feat)}

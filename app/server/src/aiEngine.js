@@ -901,8 +901,13 @@ export async function generateAgentChatReply({
   const historyBlock =
     Array.isArray(recentMessages) && recentMessages.length > 0
       ? `\n\nLịch sử trao đổi gần nhất:\n${recentMessages
-          .slice(-5)
-          .map((m) => `- ${m.sender || m.agentId} (${m.role || ''}): ${m.text}`)
+          .slice(-8)
+          .map((m) => {
+            const who =
+              m.role === 'assistant' || m.from === 'ai' ? 'AI' : m.sender || m.agentId || 'Người dùng';
+            const made = m.slideCount ? ` (đã xuất ${m.slideCount} trang)` : '';
+            return `- ${who}: ${m.text || ''}${made}`;
+          })
           .join('\n')}`
       : '';
 
@@ -2318,13 +2323,113 @@ export function resolveAudienceMode(audienceMode, message = '') {
   return 'executive';
 }
 
-export function shouldGeneratePresentation(agentId, message, fileText) {
+const SLIDE_COUNT_MIN = 3;
+const SLIDE_COUNT_MAX = 14;
+
+export function sanitizeChatHistory(raw, limit = 8) {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .slice(-limit)
+    .map((item) => {
+      const roleRaw = String(item?.role || item?.from || item?.sender || '').toLowerCase();
+      const role =
+        roleRaw === 'assistant' || roleRaw === 'ai' || roleRaw === 'model' ? 'assistant' : 'user';
+      const text = String(item?.text || item?.content || '')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, 420);
+      const slideCount = Number(item?.slideCount) || 0;
+      const slideTitles = Array.isArray(item?.slideTitles)
+        ? item.slideTitles
+            .map((title) => String(title || '').trim())
+            .filter(Boolean)
+            .slice(0, 12)
+        : [];
+      return { role, text, slideCount, slideTitles };
+    })
+    .filter((item) => item.text || item.slideCount);
+}
+
+function clampSlideCount(value) {
+  const count = Number(value);
+  if (!Number.isFinite(count)) return null;
+  return Math.max(SLIDE_COUNT_MIN, Math.min(SLIDE_COUNT_MAX, Math.round(count)));
+}
+
+export function parseSlideCount(text) {
+  const source = String(text || '');
+  const atLeast = source.match(
+    /(?:ít\s*nhất|it\s*nhat|tối\s*thiểu|toi\s*thieu|không\s*dưới|khong\s*duoi|at\s*least|minimum)\s*(\d{1,2})/i
+  );
+  if (atLeast) {
+    const count = clampSlideCount(atLeast[1]);
+    return count ? { count, atLeast: true, asked: Number(atLeast[1]) } : null;
+  }
+  const numbered = source.match(/(\d{1,2})\s*(?:slide|trang)\b/i);
+  if (numbered) {
+    const count = clampSlideCount(numbered[1]);
+    return count ? { count, atLeast: false, asked: Number(numbered[1]) } : null;
+  }
+  return null;
+}
+
+function parseSlideTopic(text) {
+  const source = String(text || '');
+  if (/tính năng|tinh nang|chức năng|chuc nang|phân tích thiết|phan tich thiet|từng hạng mục|tung hang muc/i.test(source)) return 'features';
+  if (/roi|biểu đồ|ban giám đốc|hiệu quả đầu tư/i.test(source)) return 'pitch';
+  return null;
+}
+
+function isSlideCorrection(text) {
+  return /sai rồi|sai roi|chưa đúng|chua dung|không đúng|khong dung|không phải|khong phai|làm lại|lam lai|tạo lại|tao lai|tôi bảo|toi bao|đã bảo|da bao|bảo rồi|bao roi/i.test(
+    String(text || '')
+  );
+}
+
+export function resolveSlideRequest(message, history = []) {
+  const userLines = sanitizeChatHistory(history)
+    .filter((item) => item.role === 'user')
+    .map((item) => item.text);
+  const current = String(message || '').trim();
+  let countSpec = parseSlideCount(current);
+  let topic = parseSlideTopic(current);
+  const lookBack = !countSpec && (isSlideCorrection(current) || current.length < 80);
+  if (lookBack) {
+    for (let i = userLines.length - 1; i >= 0; i -= 1) {
+      const found = parseSlideCount(userLines[i]);
+      if (found) {
+        countSpec = found;
+        break;
+      }
+    }
+  }
+  if (!topic && isSlideCorrection(current)) {
+    for (let i = userLines.length - 1; i >= 0; i -= 1) {
+      const found = parseSlideTopic(userLines[i]);
+      if (found) {
+        topic = found;
+        break;
+      }
+    }
+  }
+  return {
+    count: countSpec?.count || null,
+    atLeast: Boolean(countSpec?.atLeast),
+    asked: countSpec?.asked || null,
+    topic
+  };
+}
+
+export function shouldGeneratePresentation(agentId, message, fileText, history = []) {
   const raw = String(agentId || '').trim().toLowerCase();
   const normalized = AGENT_ALIASES[raw] || raw;
   if (normalized !== 'presenter') return false;
-  const hasFile = Boolean(String(fileText || '').trim());
-  const hasKeyword = PRESENTATION_TRIGGER_REGEX.test(String(message || ''));
-  return hasFile || hasKeyword;
+  if (String(fileText || '').trim()) return true;
+  if (PRESENTATION_TRIGGER_REGEX.test(String(message || ''))) return true;
+  const revision = isSlideCorrection(message) || /thêm|bớt|sửa/i.test(String(message || ''));
+  const prior = sanitizeChatHistory(history);
+  const hadDeck = prior.some((item) => item.slideCount > 0 || /slide|trang/i.test(item.text));
+  return revision && hadDeck;
 }
 
 function nowPresentationStamp() {
@@ -3537,7 +3642,355 @@ function buildFallbackPresentationDeck({
   };
 }
 
-function buildPresentationBlueprintPrompt(audienceMode) {
+function daysPastDeadlineValue(value) {
+  const raw = String(value || '').trim();
+  if (!raw) return 0;
+  const iso = raw.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  const vi = raw.match(/^(\d{2})\/(\d{2})\/(\d{4})/);
+  const date = iso
+    ? new Date(Number(iso[1]), Number(iso[2]) - 1, Number(iso[3]))
+    : vi
+      ? new Date(Number(vi[3]), Number(vi[2]) - 1, Number(vi[1]))
+      : null;
+  if (!date || Number.isNaN(date.getTime())) return 0;
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  date.setHours(0, 0, 0, 0);
+  const diff = Math.round((today.getTime() - date.getTime()) / 86400000);
+  return diff > 0 ? diff : 0;
+}
+
+function splitBriefParts(text, max = 4) {
+  return String(text || '')
+    .split(/[.;\n]+/)
+    .map((part) => part.trim())
+    .filter((part) => part.length > 8)
+    .slice(0, max);
+}
+
+function stampSlideOrder(slides) {
+  return slides.map((slide, idx) => {
+    const label = String(slide.tag || 'Nội dung').replace(/^\d{2}\s*·\s*/, '');
+    return {
+      ...slide,
+      id: `s${idx + 1}`,
+      tag: `${String(idx + 1).padStart(2, '0')} · ${label}`
+    };
+  });
+}
+
+function countCoveredFeatures(slides, scope) {
+  const blob = (Array.isArray(slides) ? slides : [])
+    .map((slide) =>
+      [
+        slide?.title,
+        slide?.subtitle,
+        slide?.callout,
+        slide?.tag,
+        JSON.stringify(slide?.heroTile || {}),
+        JSON.stringify(slide?.tiles || []),
+        JSON.stringify(slide?.features || []),
+        JSON.stringify(slide?.points || [])
+      ].join(' ')
+    )
+    .join('\n')
+    .toLowerCase();
+  return (Array.isArray(scope) ? scope : []).filter((feature) => {
+    const id = String(feature?.id || '').trim().toLowerCase();
+    const name = String(feature?.name || '').trim().toLowerCase();
+    return (id && blob.includes(id)) || (name && blob.includes(name.slice(0, 18)));
+  }).length;
+}
+
+function buildFeatureFocusedSlides(project, targetCount) {
+  const scope = Array.isArray(project?.scope) ? project.scope : [];
+  const items = Array.isArray(project?.items) ? project.items : [];
+  const uat = Array.isArray(project?.uat) ? project.uat : [];
+  const docs = Array.isArray(project?.docs) ? project.docs : [];
+  const late = daysPastDeadlineValue(project?.deadline);
+  const code = project?.code || 'Dự án';
+  const name = project?.name || code;
+  const slides = [];
+  const push = (slide) => slides.push(slide);
+  const target = clampSlideCount(targetCount) || Math.max(scope.length + 2, 6);
+
+  push({
+    layout: 'hero_cover',
+    tag: 'Các tính năng',
+    kicker: `${code} · THEO DỮ LIỆU DỰ ÁN`,
+    title: scope.length ? `${scope.length} chức năng của ${name}` : `${name} chưa có chức năng trong phạm vi`,
+    subtitle: String(project?.idea?.rawIdea || project?.why?.goal || '').slice(0, 180),
+    metrics: [
+      { label: 'Chức năng', value: String(scope.length), delta: project?.version || '' },
+      { label: 'Đầu việc', value: String(items.length), delta: '' },
+      {
+        label: 'Hạn',
+        value: project?.deadline || 'Chưa chốt',
+        delta: late ? `Trễ ${late} ngày` : 'Trong hạn'
+      }
+    ],
+    callout: late
+      ? `Hạn ${project.deadline} đã qua ${late} ngày. Các trang dưới lấy từ chức năng đang lưu, không kể mốc go-live như thể còn đúng hạn.`
+      : `Bộ slide bám ${scope.length} chức năng đang có trong bảng phạm vi.`
+  });
+
+  if (scope.length > 1) {
+    push({
+      layout: 'bento_grid',
+      tag: 'Phạm vi',
+      title: `Phạm vi đang có ${scope.length} chức năng`,
+      heroTile: {
+        badge: scope[0].id || 'F-01',
+        stat: scope[0].ver || '',
+        title: scope[0].name || 'Chức năng',
+        desc: String(scope[0].ac || 'Chưa có tiêu chí AC.').slice(0, 180)
+      },
+      tiles: scope.slice(1, 5).map((feature) => ({
+        badge: feature.id || 'FUNC',
+        title: feature.name || 'Chức năng',
+        desc: `UAT: ${feature.uat || 'chưa ghi'} · ${feature.ver || ''}`.trim(),
+        ver: feature.ver || ''
+      })),
+      callout: 'Mỗi chức năng được tách một trang riêng tiếp theo.'
+    });
+  }
+
+  scope.forEach((feature, index) => {
+    const parts = splitBriefParts(feature.ac, 4);
+    const points = (parts.length ? parts : ['Chưa có tiêu chí AC trong dữ liệu.']).slice(0, 3).map((part, i) => ({
+      badge: `0${i + 1}`,
+      title: i === 0 ? 'Việc chức năng phải làm' : 'Điều kiện đạt',
+      desc: part
+    }));
+    if (index % 2 === 1) {
+      push({
+        layout: 'visual_split',
+        tag: feature.id || 'Tính năng',
+        title: `${feature.id || ''} ${feature.name || ''}`.trim(),
+        visualSide: 'right',
+        visualCaption: `UAT: ${feature.uat || 'chưa ghi'} · ${feature.ver || ''}`.trim(),
+        points,
+        callout: `Trạng thái UAT ghi trong hệ thống: ${feature.uat || 'chưa có'}.`
+      });
+      return;
+    }
+    push({
+      layout: 'bento_grid',
+      tag: feature.id || 'Tính năng',
+      title: `${feature.id || ''} ${feature.name || ''}`.trim(),
+      heroTile: {
+        badge: feature.id || 'FUNC',
+        stat: feature.ver || '',
+        title: feature.name || 'Tính năng',
+        desc: parts[0] || 'Chưa có tiêu chí AC trong dữ liệu.'
+      },
+      tiles: [
+        ...parts.slice(1, 4).map((part, i) => ({
+          badge: `AC ${i + 1}`,
+          title: 'Tiêu chí nghiệm thu',
+          desc: part
+        })),
+        {
+          badge: 'UAT',
+          title: String(feature.uat || 'Chưa UAT'),
+          desc: feature.ver ? `Phiên bản ${feature.ver}` : 'Chưa ghi phiên bản'
+        }
+      ].slice(0, 4),
+      callout: `Trạng thái UAT ghi trong hệ thống: ${feature.uat || 'chưa có'}.`
+    });
+  });
+
+  if (uat.length) {
+    push({
+      layout: 'bento_grid',
+      tag: 'Nghiệm thu',
+      title: `${uat.length} dòng kiểm thử đang lưu trên dự án`,
+      heroTile: {
+        badge: uat[0].id || 'UAT',
+        title: String(uat[0].desc || uat[0].label || 'Kịch bản').slice(0, 90),
+        desc: String(uat[0].action || '').slice(0, 160)
+      },
+      tiles: uat.slice(1, 5).map((row) => ({
+        badge: row.id || 'UAT',
+        title: String(row.label || 'Test').slice(0, 60),
+        desc: String(row.desc || row.action || '').slice(0, 140)
+      })),
+      callout: 'Chỉ gồm kịch bản đang lưu. Không thêm bộ câu hỏi chưa có trong dữ liệu.'
+    });
+  }
+
+  if (items.length) {
+    const stuck = items.filter((task) => task.status === 'waiting' || task.status === 'blocked').length;
+    push({
+      layout: 'journey_flow',
+      tag: 'Đầu việc',
+      title: `${items.length} đầu việc, ${stuck} đang chờ hoặc bị chặn`,
+      persona: project?.techLead || 'Nhóm kỹ thuật',
+      steps: items.slice(0, 4).map((task, index) => ({
+        step: String(index + 1),
+        actor: task.assignee || 'Chưa gán',
+        title: `${task.id || ''} ${task.title || ''}`.trim().slice(0, 80),
+        outcome: `${task.status || 'chưa rõ'} · hạn ${task.end || '—'}`
+      })),
+      callout: 'Tên người làm là tên ghi trên đầu việc.'
+    });
+  }
+
+  if (docs.length) {
+    push({
+      layout: 'bento_grid',
+      tag: 'Tài liệu',
+      title: `${docs.length} tài liệu đang gắn với dự án`,
+      heroTile: {
+        badge: docs[0].type || 'DOC',
+        title: String(docs[0].title || 'Tài liệu').slice(0, 90),
+        desc: `${docs[0].ver || ''} · ${docs[0].status || ''}`.trim()
+      },
+      tiles: docs.slice(1, 5).map((doc) => ({
+        badge: doc.type || 'DOC',
+        title: String(doc.title || 'Tài liệu').slice(0, 80),
+        desc: `${doc.ver || ''} · ${doc.status || ''}`.trim()
+      })),
+      callout: 'Trang này lấy tên và trạng thái tài liệu đang có.'
+    });
+  }
+
+  push({
+    layout: 'roadmap_cta',
+    tag: 'Việc tiếp theo',
+    title: late ? `${code} đã trễ hạn ${late} ngày` : `Việc còn lại trước hạn ${project?.deadline || 'chưa chốt'}`,
+    milestones: [
+      {
+        phase: 'Phạm vi hiện tại',
+        time: project?.version || '',
+        goal: `${scope.length} chức năng trong bảng phạm vi`,
+        status: 'doing'
+      },
+      {
+        phase: 'Hạn đã chốt',
+        time: project?.deadline || 'Chưa có',
+        goal: project?.status || 'Đang triển khai',
+        status: late ? 'doing' : 'next'
+      },
+      {
+        phase: 'Ký nghiệm thu',
+        time: project?.signedOff ? 'Đã ký' : 'Chưa ký',
+        goal: 'Chỉ ký khi tiêu chí AC của bản V1 đạt',
+        status: project?.signedOff ? 'done' : 'next'
+      }
+    ],
+    inScope: scope
+      .filter((feature) => /^v1/i.test(String(feature.ver || '')))
+      .map((feature) => `${feature.id || ''} ${feature.name || ''}`.trim())
+      .slice(0, 5),
+    outScope: scope
+      .filter((feature) => feature.ver && !/^v1(\.0)?$/i.test(String(feature.ver)))
+      .map((feature) => `${feature.id || ''} ${feature.name || ''} (${feature.ver})`.trim())
+      .slice(0, 5),
+    risks: late ? [`Hạn ${project.deadline} đã qua ${late} ngày.`] : [],
+    decisionAsk: 'Trình bày theo các trang chức năng ở trên.',
+    callout: project?.status || ''
+  });
+
+  let extraPass = 0;
+  while (slides.length < target && scope.length && extraPass < scope.length) {
+    const feature = scope[extraPass];
+    extraPass += 1;
+    const parts = splitBriefParts(feature.ac, 3);
+    push({
+      layout: 'visual_split',
+      tag: `${feature.id || 'Tính năng'} · Tiêu chí`,
+      title: `Tiêu chí của ${feature.id || ''} ${feature.name || ''}`.trim(),
+      visualSide: extraPass % 2 ? 'left' : 'right',
+      visualCaption: `UAT: ${feature.uat || 'chưa ghi'}`,
+      points: (parts.length ? parts : ['Chưa có AC chi tiết trong dữ liệu.']).slice(0, 3).map((part, i) => ({
+        badge: `0${i + 1}`,
+        title: i === 0 ? 'Phải làm được' : 'Điều kiện đạt',
+        desc: part
+      })),
+      callout: `${feature.id || ''} · ${feature.ver || ''} · UAT ${feature.uat || 'chưa có'}`.trim()
+    });
+  }
+
+  return stampSlideOrder(slides.slice(0, target));
+}
+
+export function describeDeck(project, slides, request) {
+  if (!request?.count && request?.topic !== 'features') return null;
+  const count = Array.isArray(slides) ? slides.length : 0;
+  const code = project?.code || 'dự án';
+  const scopeCount = Array.isArray(project?.scope) ? project.scope.length : 0;
+  const capNote =
+    request?.asked && request.asked > SLIDE_COUNT_MAX
+      ? ` Một lần tạo tối đa ${SLIDE_COUNT_MAX} trang để bộ slide không bị cắt giữa chừng.`
+      : '';
+  if (request?.topic === 'features') {
+    const asked = request.count
+      ? request.atLeast
+        ? `ít nhất ${request.count}`
+        : String(request.count)
+      : String(count);
+    const short =
+      request.count && count < request.count
+        ? ` Dữ liệu hiện có ${scopeCount} chức năng nên chưa đủ ${request.count} trang nội dung riêng.`
+        : '';
+    return `Đã tạo ${count} trang về các tính năng của ${code} (yêu cầu ${asked} trang, phạm vi đang có ${scopeCount} chức năng).${short}${capNote}`;
+  }
+  if (request?.count && count < request.count) {
+    return `Đã tạo ${count} trang. Yêu cầu là ${request.atLeast ? 'ít nhất ' : ''}${request.count} trang; phần còn lại không có thêm dữ liệu thật để tách trang.${capNote}`;
+  }
+  if (request?.count) {
+    return `Đã tạo ${count} trang theo yêu cầu${request.atLeast ? ` (ít nhất ${request.count})` : ''}.${capNote}`;
+  }
+  return null;
+}
+
+export function applySlideRequest(presentation, request, project) {
+  const source = presentation && typeof presentation === 'object' ? presentation : {};
+  const slides = Array.isArray(source.slides) ? source.slides : [];
+  const topic = request?.topic || null;
+  const target = request?.count || null;
+  const scope = Array.isArray(project?.scope) ? project.scope : [];
+
+  if (topic === 'features' && project) {
+    const covered = countCoveredFeatures(slides, scope);
+    const need = target || Math.max(scope.length + 2, 6);
+    const enoughCoverage = scope.length === 0 || covered >= scope.length;
+    if (slides.length >= need && enoughCoverage) {
+      const kept =
+        target && !request?.atLeast ? slides.slice(0, target) : slides.slice(0, SLIDE_COUNT_MAX);
+      return { ...source, slides: stampSlideOrder(kept) };
+    }
+    const built = buildFeatureFocusedSlides(project, need);
+    return {
+      ...source,
+      title: scope.length ? `${project.code || codeOf(project)} · ${scope.length} tính năng` : source.title,
+      subtitle: 'Theo chức năng và tiêu chí đang có trong dự án',
+      slides: built
+    };
+  }
+
+  if (!target) return { ...source, slides };
+  if (slides.length >= target) {
+    const kept = request.atLeast ? slides.slice(0, SLIDE_COUNT_MAX) : slides.slice(0, target);
+    return { ...source, slides: stampSlideOrder(kept) };
+  }
+  if (!project) return { ...source, slides };
+  const filler = buildFeatureFocusedSlides(project, target);
+  const padded = slides.slice();
+  filler.forEach((slide) => {
+    if (padded.length >= target) return;
+    if (slide.layout === 'hero_cover' && padded.some((item) => item.layout === 'hero_cover')) return;
+    padded.push(slide);
+  });
+  return { ...source, slides: stampSlideOrder(padded.slice(0, target)) };
+}
+
+function codeOf(project) {
+  return project?.code || 'Dự án';
+}
+
+function buildPresentationBlueprintPrompt(audienceMode, slideRequest = null) {
   const layoutCatalog = `DANH MỤC 8 LAYOUT KEYNOTE ĐỘ TƯƠNG PHẢN CAO (Mỗi slide chọn đúng schema):
 1. "hero_cover": { "id", "layout": "hero_cover", "tag", "kicker", "title", "subtitle", "metrics": [{ "label", "value", "delta" }] (3 thẻ), "svgVisual": "<svg viewBox='0 0 480 340' xmlns='http://www.w3.org/2000/svg'>...</svg>", "callout" }
 2. "bento_grid": { "id", "layout": "bento_grid", "tag", "title", "heroTile": { "badge", "stat", "title", "desc" }, "tiles": [{ "badge", "title", "desc" }] (3-4 thẻ), "callout" }
@@ -3548,59 +4001,51 @@ function buildPresentationBlueprintPrompt(audienceMode) {
 7. "ui_showcase": { "id", "layout": "ui_showcase", "tag", "title", "screenTitle", "leftPanel": { "heading", "items": ["...", "..."] }, "rightPanel": { "heading", "items": ["...", "..."] }, "annotations": [{ "num": 1, "label", "desc" }, { "num": 2, "label", "desc" }, { "num": 3, "label", "desc" }], "callout" }
 8. "roadmap_cta": { "id", "layout": "roadmap_cta", "tag", "title", "milestones": [{ "phase", "time", "goal", "status": "done"|"doing"|"next" }] (3 mốc), "inScope": ["..."], "outScope": ["..."], "risks": ["..."], "decisionAsk", "callout" }
 
-LUẬT CHỈ ĐẠO NGHỆ THUẬT (PRESENTATION ART DIRECTION):
-- NHỊP ĐIỆU THỊ GIÁC: TUYỆT ĐỐI KHÔNG lặp lại cùng một "layout" ở 2 slide liên tiếp. Biến hóa bố cục sắc nét qua cả 6 slide.
-- CỰC KỲ SÚC TÍCH: Action Title <= 14 từ khẳng định kết luận; tổng nội dung chữ phần thân mỗi slide tối đa 35–45 từ, dễ quét trong 3 giây.
-- MINH HỌA VECTOR SVG ĐỘC BẢN (BẮT BUỘC):
-  * Trên ít nhất 2 đến 3 slide (LUÔN LUÔN có trên "hero_cover" và mọi slide "visual_split"; tùy chọn thêm trên "journey_flow"), hãy tự viết một mã "<svg viewBox='0 0 480 340' xmlns='http://www.w3.org/2000/svg'>...</svg>" sạch, tinh tế, mô tả ĐÚNG NGHIỆP VỤ THỰC TẾ của dự án.
-  * Ví dụ minh họa đúng domain: Hợp đồng pháp lý AI → các trang PDF xếp lớp, kính lúp AI xanh dương phát sáng, dòng điều khoản highlight vàng, khiên bảo mật RBAC; AutoSEO → các nút từ khóa, dây chuyền biên tập bài viết, đường cong thứ hạng tăng trưởng; CSKH/Tổng đài → sóng âm cuộc gọi, thẻ transcript trực tiếp, huy hiệu CRM.
-  * Bảng màu bắt buộc (QLDA Editorial Pastel): #F8FAFC, #EFF6FF, #DBEAFE, #93C5FD, #2563EB, #1E3A8A, #FEF3C7, #F59E0B, #ECFDF5, #10B981, #0F172A, #64748B.
-  * Dùng hình khối bo góc (rx), nhiều lớp tạo chiều sâu nhẹ, nhãn tiếng Việt ngắn gọn sắc nét với font-family='system-ui, sans-serif'.
-  * Dùng dấu nháy đơn (') cho thuộc tính bên trong chuỗi svgVisual để JSON luôn hợp lệ tuyệt đối.
-  * CẤM: <script>, URL ngoài, <foreignObject>, <image>, <style>, event handler (onclick...), và CẤM vẽ vài hình tròn rỗng vô nghĩa!
-- Ràng buộc kiểu dữ liệu: chartData[].before và chartData[].after PHẢI là số (number > 0); milestones[].status chỉ nhận 'done' | 'doing' | 'next'; annotations[].num là 1, 2, 3.`;
+LUẬT NHÌN TRONG 3 GIÂY (bắt buộc, cao hơn mọi gợi ý độ dài cũ):
+- Một trang một ý. Người xem hiểu bằng mắt. Cấm đoạn văn, cấm giải thích, cấm viết lại tiêu đề ở phần thân.
+- title là câu kết luận duy nhất, tối đa 12 từ.
+- subtitle luôn là chuỗi rỗng. callout luôn là chuỗi rỗng.
+- desc, outcome, goal, verdict, bullet, annotation, visualCaption: tối đa 8 từ, không dấu chấm.
+- Mỗi trang phải có hình: số lớn (metrics, stat, chartData), các bước (steps), hai cột trước/sau (rows), hoặc svgVisual. Cấm trang chỉ toàn chữ.
+- NHỊP ĐIỆU: Không lặp cùng một layout ở hai trang liền nhau nếu còn layout khác phù hợp.
+- MINH HỌA VECTOR SVG:
+  * Chỉ bắt buộc svgVisual trên trang hero_cover khi bộ có từ 6 trang trở xuống. Bộ dài hơn 6 trang: để svgVisual rỗng trên mọi trang, để JSON không bị cắt.
+  * Khi có svg, tự viết "<svg viewBox='0 0 480 340' xmlns='http://www.w3.org/2000/svg'>...</svg>" đúng nghiệp vụ dự án.
+  * Bảng màu (QLDA Editorial Pastel): #F8FAFC, #EFF6FF, #DBEAFE, #93C5FD, #2563EB, #1E3A8A, #FEF3C7, #F59E0B, #ECFDF5, #10B981, #0F172A, #64748B.
+  * Dùng dấu nháy đơn (') trong svgVisual để JSON hợp lệ.
+  * CẤM: <script>, URL ngoài, <foreignObject>, <image>, <style>, event handler (onclick...).
+- Ràng buộc kiểu dữ liệu: chartData[].before và chartData[].after PHẢI là số (number > 0); milestones[].status chỉ nhận 'done' | 'doing' | 'next'; annotations[].num là 1, 2, 3.
+- Khi nói về từng chức năng, ghi đúng mã (ví dụ F-01) trong tiêu đề trang.`;
 
-  if (audienceMode === 'partner') {
-    return `CHẾ ĐỘ KHÁN GIẢ: Phòng ban Đối tác / Người dùng cuối (audienceMode = "partner").
-Tập trung vào trải nghiệm thực tế hằng ngày, bối cảnh nhân vật sống động, giao diện thao tác 3 bước trực quan, luồng phối hợp và lịch UAT.
+  const countRule = slideRequest?.count
+    ? `SỐ TRANG BẮT BUỘC: ${slideRequest.atLeast ? `không ít hơn ${slideRequest.count}` : `đúng ${slideRequest.count}`} trang. Cấm tự rút về 6 trang.`
+    : 'Nếu người dùng không nêu số trang, mặc định 6 trang. Nếu họ nêu số khác, làm đúng số đó.';
+  const topicRule =
+    slideRequest?.topic === 'features'
+      ? 'CHỦ ĐỀ BẮT BUỘC: từng chức năng trong scope. Mỗi chức năng một trang: mã, tên, việc nó làm, tiêu chí AC, trạng thái UAT. Cấm thay bằng bài ROI 6 trang.'
+      : slideRequest?.topic === 'pitch'
+        ? 'CHỦ ĐỀ: bài giá trị / ROI đúng như câu hiện tại.'
+        : 'Nếu người dùng chỉ định chủ đề, bám chủ đề đó. Dàn ý mẫu chỉ dùng khi họ không chỉ định.';
+  const audienceHint =
+    audienceMode === 'partner'
+      ? 'Khán giả gợi ý: người dùng phòng ban. Bỏ gợi ý này nếu câu hiện tại yêu cầu chủ đề khác.'
+      : audienceMode === 'handover'
+        ? 'Khán giả gợi ý: hội đồng nghiệm thu. Bỏ gợi ý này nếu câu hiện tại yêu cầu chủ đề khác.'
+        : 'Khán giả gợi ý: lãnh đạo. Bỏ gợi ý này nếu câu hiện tại yêu cầu chủ đề khác.';
+  const optionalOutline =
+    slideRequest?.topic === 'features' || slideRequest?.count
+      ? 'Không dùng dàn ý 6 trang mẫu khi nó trái với số trang hoặc chủ đề ở trên.'
+      : audienceMode === 'partner'
+        ? 'Gợi ý khi người dùng không chỉ định: bìa, kịch bản dùng hằng ngày, giao diện, luồng việc, tính năng, lịch UAT.'
+        : audienceMode === 'handover'
+          ? 'Gợi ý khi người dùng không chỉ định: bìa nghiệm thu, kết quả UAT, hướng dẫn nhanh, hiệu quả, trước/sau, đề xuất ký.'
+          : 'Gợi ý khi người dùng không chỉ định: bìa, so sánh trước/sau, khối giá trị, số ROI, cách vận hành, lộ trình xin duyệt.';
 
-Thứ tự BẮT BUỘC của đúng 6 slide (không trùng layout liên tiếp):
-1. s1: layout="hero_cover" (kicker + metrics 3 thẻ + svgVisual độc bản đúng domain dự án + callout)
-2. s2: layout="visual_split" (visualSide="left", Kịch bản sử dụng / Bối cảnh hằng ngày của người dùng + svgVisual độc bản minh họa quy trình mới + 3 points + callout)
-3. s3: layout="ui_showcase" (screenTitle, leftPanel, rightPanel, annotations đánh số 1-2-3 + callout)
-4. s4: layout="journey_flow" (persona + 4 steps rõ actor/title/outcome + tùy chọn svgVisual + callout)
-5. s5: layout="bento_grid" (heroTile + 3-4 tiles tính năng hỗ trợ công việc hằng ngày + callout)
-6. s6: layout="roadmap_cta" (3 milestones lịch UAT & đào tạo + inScope/outScope + risks + decisionAsk + callout)
-
-${layoutCatalog}`;
-  }
-
-  if (audienceMode === 'handover') {
-    return `CHẾ ĐỘ KHÁN GIẢ: Nghiệm thu & Bàn giao V1 (audienceMode = "handover").
-Tập trung vào kết quả UAT & AC từng tính năng, hướng dẫn thao tác nhanh, hiệu quả vận hành đạt được, so sánh Trước/Sau Go-Live và đề xuất ký biên bản nghiệm thu V1.
-
-Thứ tự BẮT BUỘC của đúng 6 slide (không trùng layout liên tiếp):
-1. s1: layout="hero_cover" (kicker + metrics 3 thẻ nêu tiến độ & kết quả UAT + svgVisual độc bản đúng domain dự án + callout)
-2. s2: layout="bento_grid" (heroTile tổng kết tỷ lệ đạt UAT/AC + 3-4 tiles trạng thái nghiệm thu tính năng V1 + callout)
-3. s3: layout="ui_showcase" (Hướng dẫn thao tác nhanh trên 1 màn hình với annotations 1-2-3 + callout)
-4. s4: layout="big_stat" (statValue nổi bật + chartData 4 chỉ số before/after/unit + 2-3 bullets + callout)
-5. s5: layout="comparison_matrix" (So sánh sắc nét Trước vs Sau triển khai V1 trên 4 tiêu chí + verdict + callout)
-6. s6: layout="roadmap_cta" (3 milestones V1.0 Go-Live → V1.1 → V2.0 + inScope bàn giao / outScope chuyển V1.1 + decisionAsk ký nghiệm thu V1 + callout)
-
-${layoutCatalog}`;
-  }
-
-  // Default: executive
-  return `CHẾ ĐỘ KHÁN GIẢ: Ban Giám đốc / Lãnh đạo phê duyệt (audienceMode = "executive").
-Tập trung vào giá trị kinh doanh, so sánh nỗi đau hiện tại vs giải pháp V1, các khối giá trị cốt lõi (Bento Grid), con số ROI định lượng (Big Stat), minh họa kiến trúc/vận hành (Visual Split) và quyết định khóa phạm vi cần duyệt.
-
-Thứ tự BẮT BUỘC của đúng 6 slide (không trùng layout liên tiếp):
-1. s1: layout="hero_cover" (kicker + metrics 3 thẻ + svgVisual độc bản đúng domain dự án + callout)
-2. s2: layout="comparison_matrix" (So sánh Hiện tại vs Giải pháp V1 trên 3-4 tiêu chí sắc nét + verdict + callout)
-3. s3: layout="bento_grid" (heroTile điểm nhấn V1 + 3-4 tiles các khối giá trị cốt lõi + callout)
-4. s4: layout="big_stat" (statValue ROI/tiết kiệm lớn nhất + chartData 4 chỉ số số học before/after/unit + 2-3 bullets + callout)
-5. s5: layout="visual_split" (visualSide="right", svgVisual độc bản minh họa kiến trúc/cơ chế vận hành dự án + 3 points + callout)
-6. s6: layout="roadmap_cta" (3 milestones chạm mốc Go-Live + inScope V1.0 / outScope V1.1 + risks + decisionAsk cho Ban Giám đốc + callout)
+  return `YÊU CẦU CỦA NGƯỜI DÙNG LÀ LUẬT CAO NHẤT. Không được ép bộ slide về khung 6 trang nếu họ yêu cầu khác.
+${countRule}
+${topicRule}
+${audienceHint}
+${optionalOutline}
 
 ${layoutCatalog}`;
 }
@@ -3610,13 +4055,19 @@ export async function generatePresentationDeck({
   fileText = '',
   fileName = '',
   audienceMode = '',
+  history = [],
   project = null,
   allProjects = [],
   aiConfig = null,
   aiRoles = null,
   aiProviders = null
 } = {}) {
-  const resolvedMode = resolveAudienceMode(audienceMode, message);
+  const chatHistory = sanitizeChatHistory(history);
+  const slideRequest = resolveSlideRequest(message, chatHistory);
+  const resolvedMode = resolveAudienceMode(
+    slideRequest.topic === 'features' ? '' : audienceMode,
+    slideRequest.topic === 'features' ? '' : message
+  );
   const profile = resolveAgentProfile('presenter', aiRoles);
   const fallbackDeck = buildFallbackPresentationDeck({
     message,
@@ -3634,37 +4085,44 @@ export async function generatePresentationDeck({
         wireframe: project.wireframe || null,
         rawIdea: String(project.idea?.rawIdea || '').slice(0, 1200),
         activeBlocks: Array.isArray(project.idea?.activeBlocks) ? project.idea.activeBlocks : [],
-        scopeDetail: (project.scope || []).slice(0, 8).map((s) => ({
+        scopeDetail: (project.scope || []).slice(0, 14).map((s) => ({
           id: s.id,
           name: s.name,
           ver: s.ver,
           uat: s.uat,
-          ac: String(s.ac || '').slice(0, 140)
+          ac: String(s.ac || '').slice(0, 220)
         }))
       }
     : null;
 
-  const blueprintPrompt = buildPresentationBlueprintPrompt(resolvedMode);
+  const blueprintPrompt = buildPresentationBlueprintPrompt(resolvedMode, slideRequest);
+  const wantedSlides = slideRequest.count || 6;
+  const slideCountLabel = slideRequest.count
+    ? `${slideRequest.atLeast ? 'ít nhất ' : ''}${slideRequest.count} slide`
+    : 'đúng số trang người dùng yêu cầu, mặc định 6 nếu họ không nêu số';
+  const finishPresentation = (parsed) => {
+    const base = parsed ? normalizePresentationDeck(parsed, fallbackDeck) : fallbackDeck;
+    const fitted = applySlideRequest(base, slideRequest, project);
+    const summary = describeDeck(project, fitted.slides, slideRequest);
+    return summary ? { ...fitted, summary } : fitted;
+  };
 
   const systemPrompt = `${buildRoleSystemPrompt(profile)}
 
-VAI TRÒ CHỈ ĐẠO NGHỆ THUẬT (PRESENTATION ART DIRECTOR):
-Bạn là Giám đốc Nghệ thuật Trình bày (Keynote Art Director) thiết kế bộ Slide thuyết trình tương tác gồm đúng 6 slide bằng tiếng Việt, độ tương phản cao, cực kỳ súc tích và có minh họa Vector SVG độc bản bám sát nghiệp vụ thật của dự án:
-- Action Title <= 14 từ khẳng định thẳng kết luận.
-- Mỗi slide tối đa 35–45 từ nội dung phần thân; giàu số liệu thực tế từ dự án + tài liệu đính kèm (nếu có).
-- Tuyệt đối KHÔNG lặp lại cùng một layout ở 2 slide liên tiếp.
-- Tự sáng tác ít nhất 2–3 minh họa SVG độc bản (svgVisual) mang bản sắc đúng domain dự án theo bảng màu QLDA Editorial Pastel.
-- CHỈ TRẢ VỀ JSON THUẦN HỢP LỆ (strict JSON), KHÔNG thêm lời giải thích, KHÔNG markdown prose ngoài khối JSON.
+VAI TRÒ: thiết kế bộ slide tiếng Việt theo đúng câu người dùng vừa gõ. Số trang và chủ đề do người dùng quyết định, không khóa ở 6 trang.
+- Nhìn hiểu trong 3 giây. title tối đa 12 từ. subtitle và callout để rỗng. Mọi desc, bullet, outcome, goal tối đa 8 từ, không dấu chấm, không đoạn văn.
+- Lấy số liệu từ dữ liệu dự án. Không bịa mốc go-live khi hạn đã qua.
+- CHỈ TRẢ VỀ JSON THUẦN (strict JSON), không markdown.
 
-Cấu trúc JSON gốc bắt buộc:
+Cấu trúc JSON:
 {
   "audienceMode": "${resolvedMode}",
-  "title": "Tên bộ slide thuyết trình",
-  "subtitle": "Phụ đề ngắn gọn nêu mục tiêu dự án",
+  "title": "Tên bộ slide",
+  "subtitle": "Phụ đề ngắn",
   "audience": "${fallbackDeck.audience}",
   "generatedAt": "${nowPresentationStamp()}",
-  "summary": "Tóm tắt 2 câu ngắn gọn để hiển thị trong bong bóng chat cùng bộ slide",
-  "slides": [ ... đúng 6 slide theo thứ tự dưới đây ... ]
+  "summary": "Một câu nói rõ đã tạo bao nhiêu trang và về chủ đề gì",
+  "slides": [ ... ${slideCountLabel} ... ]
 }
 
 ${blueprintPrompt}`;
@@ -3673,11 +4131,24 @@ ${blueprintPrompt}`;
     ? `\n\nNội dung tài liệu/ý tưởng đính kèm (${fileName || 'tai_lieu.txt'}):\n${String(fileText).trim().slice(0, 3500)}`
     : '';
 
+  const historyBlock = chatHistory.length
+    ? `\n\nCác lượt trước, lượt mới hơn ở dưới. Câu hiện tại thắng nếu trái với lượt trước:\n${chatHistory
+        .map((item) => {
+          const who = item.role === 'assistant' ? 'AI' : 'Người dùng';
+          const made = item.slideCount
+            ? ` [đã xuất ${item.slideCount} trang${item.slideTitles.length ? `: ${item.slideTitles.join(' | ')}` : ''}]`
+            : '';
+          return `- ${who}: ${item.text}${made}`;
+        })
+        .join('\n')}`
+    : '';
+
   const userPrompt = `Dữ liệu dự án thời gian thực (JSON):\n${JSON.stringify(summaryJson)}${
     extraProjectDetail ? `\n\nChi tiết bổ sung:\n${JSON.stringify(extraProjectDetail)}` : ''
-  }${fileSection}\n\nYêu cầu của người dùng: ${
-    String(message || '').trim() || `Hãy tạo bộ slide thuyết trình 6 trang theo chế độ ${resolvedMode}.`
-  }\n\nHãy xuất JSON chuẩn gồm đúng 6 slide theo cấu trúc Keynote Art Direction đã quy định (kèm svgVisual độc bản đúng domain).`;
+  }${fileSection}${historyBlock}\n\nYêu cầu HIỆN TẠI, phải làm đúng yêu cầu này: ${
+    String(message || '').trim() || `Hãy tạo bộ slide theo chế độ ${resolvedMode}.`
+  }\nSố trang phải xuất: ${slideCountLabel}.\nHãy xuất JSON gồm đủ số trang đó.`;
+  const maxTokens = Math.min(12000, wantedSlides > 6 ? 1600 + wantedSlides * 700 : 6400);
 
   // 1. Multi-provider routing
   const candidates = resolveProviderCandidates(profile, aiProviders);
@@ -3689,12 +4160,12 @@ ${blueprintPrompt}`;
         systemPrompt,
         userPrompt,
         temperature: 0.35,
-        maxTokens: 5200,
+        maxTokens,
         timeoutMs: 120000
       });
       const parsed = parsePresentationJson(res.text);
       if (parsed) {
-        const presentation = normalizePresentationDeck(parsed, fallbackDeck);
+        const presentation = finishPresentation(parsed);
         const costVnd = estimateCostVnd(res.model, res.tokensIn, res.tokensOut);
         return {
           presentation,
@@ -3754,12 +4225,12 @@ ${blueprintPrompt}`;
         systemPrompt,
         userPrompt,
         temperature: 0.35,
-        maxTokens: 5200,
+        maxTokens,
         timeoutMs: 120000
       });
       const parsed = parsePresentationJson(res.text);
       if (parsed) {
-        const presentation = normalizePresentationDeck(parsed, fallbackDeck);
+        const presentation = finishPresentation(parsed);
         const costVnd = estimateCostVnd(res.model, res.tokensIn, res.tokensOut);
         return {
           presentation,
@@ -3779,10 +4250,10 @@ ${blueprintPrompt}`;
     }
   }
 
-  // 3. Deterministic rich 6-slide fallback
+  const localDeck = finishPresentation(null);
   return {
-    presentation: fallbackDeck,
-    reply: fallbackDeck.summary,
+    presentation: localDeck,
+    reply: localDeck.summary,
     engine: 'local',
     engineMode: 'local',
     modelUsed: 'QLDA Local Presenter Engine',

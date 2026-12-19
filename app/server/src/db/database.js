@@ -518,22 +518,25 @@ function normalizeAiRoles(roles) {
           ? [...def.pipelineStages]
           : [];
 
-    const rawTools = Array.isArray(raw.tools)
-      ? raw.tools.map((t) => String(t || '').trim()).filter(Boolean)
-      : [];
-    const validCatalogTools = rawTools.filter((t) => AI_TOOL_BY_ID.has(t));
-    const tools =
-      validCatalogTools.length > 0
-        ? validCatalogTools
-        : def?.tools
-          ? [...def.tools]
-          : rawTools;
-
     const disabledTools = Array.isArray(raw.disabledTools)
       ? raw.disabledTools.map((t) => String(t || '').trim()).filter(Boolean)
       : def?.disabledTools
         ? [...def.disabledTools]
         : [];
+    const disabledToolSet = new Set(disabledTools.map((t) => t.toLowerCase()));
+    const rawTools = Array.isArray(raw.tools)
+      ? raw.tools.map((t) => String(t || '').trim()).filter(Boolean)
+      : [];
+    const validCatalogTools = rawTools.filter(
+      (t) => AI_TOOL_BY_ID.has(t) && !disabledToolSet.has(t.toLowerCase())
+    );
+    const defaultTools = Array.isArray(def?.tools) ? def.tools : [];
+    const tools = [];
+    for (const toolId of [...validCatalogTools, ...defaultTools]) {
+      const id = String(toolId || '').trim();
+      if (!id || !AI_TOOL_BY_ID.has(id) || disabledToolSet.has(id.toLowerCase())) continue;
+      if (!tools.includes(id)) tools.push(id);
+    }
 
     const quickPrompts = Array.isArray(raw.quickPrompts)
       ? raw.quickPrompts.map((q) => String(q || '').trim()).filter(Boolean)

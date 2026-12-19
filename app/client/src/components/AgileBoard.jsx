@@ -1,4 +1,5 @@
 import React, { useState, useMemo } from 'react';
+import { daysPastDeadline, formatViDate, taskIsOverdue } from '../dates';
 import {
   ListChecks,
   GanttChartSquare,
@@ -19,8 +20,10 @@ import {
   ChevronDown,
   ChevronRight,
   Layers,
+  Table2,
 } from 'lucide-react';
 import { InfoTip, CommentPin } from './ContextualComment';
+import { RaciBoard } from './DesignModelBoard';
 
 const CARD_CLS =
   'bg-white border border-slate-200/70 rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.03)]';
@@ -155,7 +158,7 @@ function toGanttDayRange(item, bounds) {
     if (!Number.isNaN(sTs) && !Number.isNaN(eTs)) {
       const s = Math.max(1, Math.min(28, Math.round(((sTs - bounds.minTs) / 86400000 / bounds.spanDays) * 27) + 1));
       const e = Math.max(s, Math.min(28, Math.round(((eTs - bounds.minTs) / 86400000 / bounds.spanDays) * 27) + 1));
-      return { start: s, end: e, label: `${item.start.slice(5)} → ${String(item.end || item.start).slice(5)}` };
+      return { start: s, end: e, label: `${formatViDate(item.start)} → ${formatViDate(item.end || item.start)}` };
     }
   }
   const s = Math.max(1, Math.min(28, numStart || 1));
@@ -578,6 +581,7 @@ export default function AgileBoard({
             { idx: 1, label: 'Biểu đồ Gantt', icon: GanttChartSquare },
             { idx: 2, label: 'Bảng Kanban', icon: Kanban },
             { idx: 3, label: `Nhân sự (${members.length})`, icon: Users },
+            { idx: 4, label: 'RACI', icon: Table2 },
           ].map((tab) => {
             const Icon = tab.icon;
             const active = activeTab === tab.idx;
@@ -704,8 +708,8 @@ export default function AgileBoard({
                   <th className="py-3 px-3 w-16 whitespace-nowrap">Mã</th>
                   <th className="py-3 px-2.5 w-20 whitespace-nowrap">CN</th>
                   <th className="py-3 px-3">Đầu việc</th>
-                  <th className="py-3 px-2.5 w-32 whitespace-nowrap">Phụ trách</th>
-                  <th className="py-3 px-2.5 w-20 text-center whitespace-nowrap">Hạn</th>
+                  <th className="py-3 px-2.5 w-44 whitespace-nowrap">Phụ trách</th>
+                  <th className="py-3 px-2.5 w-36 text-center whitespace-nowrap">Hạn</th>
                   <th className="py-3 px-2.5 w-32 whitespace-nowrap">Trạng thái</th>
                   <th className="py-3 px-3 w-24 text-right whitespace-nowrap">Thao tác</th>
                 </tr>
@@ -742,7 +746,7 @@ export default function AgileBoard({
                         <td className="py-3.5 px-4 align-middle">
                           <div className="font-medium text-slate-800 flex items-center gap-1.5 flex-wrap">
                             <span>{it.title}</span>
-                            {it.late && it.status !== 'done' && (
+                            {(it.late || taskIsOverdue(it)) && it.status !== 'done' && (
                               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-50 text-rose-600 text-[10px] font-medium">
                                 <AlertCircle className="w-3 h-3" />
                                 Quá hạn
@@ -784,7 +788,7 @@ export default function AgileBoard({
                                 `Đã giao ${it.id} cho ${name}`
                               );
                             }}
-                            className="w-full rounded-xl border border-slate-200/70 bg-[#FAFBFD] px-2.5 py-1.5 text-xs text-slate-700 disabled:opacity-60 focus:outline-none focus:border-sky-400 focus:bg-white"
+                            className="w-full min-w-[9.5rem] rounded-xl border border-slate-200/70 bg-[#FAFBFD] px-2.5 py-1.5 text-xs text-slate-700 disabled:opacity-60 focus:outline-none focus:border-sky-400 focus:bg-white"
                           >
                             {normalizedAssignee && !assigneeOptions.some((a) => a.name === normalizedAssignee) && (
                               <option value={normalizedAssignee}>{normalizedAssignee}</option>
@@ -797,8 +801,15 @@ export default function AgileBoard({
                           </select>
                         </td>
                         <td className="py-3.5 px-3 align-middle text-center whitespace-nowrap">
-                          <span className="inline-block px-2.5 py-1 rounded-full bg-slate-100/80 text-slate-600 font-mono text-[11px]">
-                            {toGanttDayRange(it, ganttBounds).label}
+                          <span
+                            className={`inline-block px-2.5 py-1 rounded-full font-mono text-[11px] ${
+                              taskIsOverdue(it)
+                                ? 'bg-rose-50 text-rose-700'
+                                : 'bg-slate-100/80 text-slate-600'
+                            }`}
+                          >
+                            {formatViDate(it.end)}
+                            {taskIsOverdue(it) ? ` · trễ ${daysPastDeadline(it.end)} ngày` : ''}
                           </span>
                         </td>
                         <td className="py-3.5 px-3 align-middle whitespace-nowrap">
@@ -1337,6 +1348,8 @@ export default function AgileBoard({
           </div>
         </div>
       )}
+
+      {activeTab === 4 && <RaciBoard project={project} />}
 
       {/* Floating Modal: Add / Edit Task */}
       {canEdit && taskModal.open && (

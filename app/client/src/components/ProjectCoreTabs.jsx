@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { daysPastDeadline, formatViDate, projectIsOverdue } from '../dates';
 import {
   AlertTriangle,
   ArrowRight,
@@ -33,6 +34,7 @@ import {
   X,
 } from 'lucide-react';
 import { CommentPin, InfoTip } from './ContextualComment';
+import { DesignProcessBoard, DesignStructureBoard } from './DesignModelBoard';
 
 const STAGE_NAMES = [
   '1. Tiếp nhận',
@@ -55,10 +57,10 @@ export function calcProjectProgress(project) {
   if (!items.length) return 0;
   const weights = {
     backlog: 0,
-    doing: 0.4,
-    review: 0.8,
-    waiting: 0.6,
-    blocked: 0.2,
+    doing: 0.25,
+    review: 0.5,
+    waiting: 0,
+    blocked: 0,
     done: 1,
   };
   const sum = items.reduce((acc, it) => acc + (weights[it.status] ?? 0), 0);
@@ -596,7 +598,11 @@ export default function ProjectCoreTabs({
               {project.onHold ? 'Tạm dừng' : project.status}
             </span>
             <span className="hidden md:inline text-xs text-slate-400 truncate">
-              • {project.dept} • Hạn V1: <span className="font-medium text-slate-600">{project.deadline}</span>
+              • {project.dept} • Hạn V1:{' '}
+              <span className={`font-medium ${projectIsOverdue(project) ? 'text-rose-600' : 'text-slate-600'}`}>
+                {formatViDate(project.deadline)}
+                {projectIsOverdue(project) ? ` · trễ ${daysPastDeadline(project.deadline)} ngày` : ''}
+              </span>
             </span>
           </div>
 
@@ -1547,8 +1553,8 @@ export default function ProjectCoreTabs({
             <InfoTip
               text={
                 isDept
-                  ? 'Giao diện mẫu, sơ đồ phối hợp Swimlane 3 bên và tài liệu chốt Scope.'
-                  : 'Giao diện mẫu, sơ đồ phối hợp Swimlane 3 bên, kiến trúc 4 tầng, ERD và tài liệu chốt Scope.'
+                  ? 'Giao diện mẫu, use case, luồng hoạt động, swimlane 3 bên và tài liệu chốt Scope.'
+                  : 'Giao diện mẫu, use case, luồng, swimlane, sequence, kiến trúc, ERD Crow’s foot và tài liệu chốt Scope.'
               }
             />
           </div>
@@ -1703,6 +1709,7 @@ export default function ProjectCoreTabs({
 
         {/* Tab 1: Swimlane (Multi-Flow) */}
         {activeDesignSubTab === 1 && (
+          <div className="space-y-4">
           <div
             data-comment-zone="Sơ đồ Swimlane"
             className="rounded-2xl border border-slate-200/70 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]"
@@ -1864,11 +1871,14 @@ export default function ProjectCoreTabs({
               </div>
             </div>
           </div>
+          <DesignProcessBoard project={project} />
+          </div>
         )}
 
         {/* Tab 2: Architecture & ERD */}
         {!isDept && activeDesignSubTab === 2 && (
           <div data-comment-zone="Kiến trúc & ERD" className="space-y-4">
+            <DesignStructureBoard project={project} />
             <div className="rounded-2xl border border-slate-200/70 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
               <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2 text-sm font-semibold text-slate-800">

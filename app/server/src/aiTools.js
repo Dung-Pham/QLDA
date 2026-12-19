@@ -61,7 +61,39 @@ export const AI_TOOL_CATALOG = [
     desc: 'Thêm hoặc cập nhật bảng dữ liệu ERD MySQL (erd[]: { head, body }).',
     roleIds: ['ba_sa'],
     paramsHint:
-      '{ tables: [{ head: "table_name (id, col1, ...)", body: "Mô tả vai trò & chỉ mục" }] }'
+      '{ tables: [{ head?: "table_name (id PK, col FK)", name?: string, columns?: [{ name, type?, key?: "PK"|"FK", ref?: "other_table" }], body?: string }], relations?: [{ from, to, fromCard?: "1"|"*", toCard?: "1"|"*" }] }'
+  },
+  {
+    id: 'upsert_use_cases',
+    name: 'Ghi sơ đồ Use case',
+    desc: 'Ghi tác nhân và use case UML. Mỗi ca gắn ít nhất một tác nhân. include/extend trỏ id ca khác.',
+    roleIds: ['ba_sa'],
+    paramsHint:
+      '{ actors: [{ id?: "A1", name: string }], cases: [{ id?: "UC-01", name: string, actors: ["A1"], include?: ["UC-02"], extend?: ["UC-03"] }] }'
+  },
+  {
+    id: 'upsert_activity',
+    name: 'Ghi sơ đồ luồng hoạt động',
+    desc: 'Ghi activity: 1 nút start, ít nhất 1 end, task là việc, decision có đúng 2 nhánh ra.',
+    roleIds: ['ba_sa'],
+    paramsHint:
+      '{ title?: string, nodes: [{ id, type: "start"|"task"|"decision"|"end", label: string }], edges: [{ from, to, label?: "Có"|"Không" }] }'
+  },
+  {
+    id: 'upsert_sequence',
+    name: 'Ghi sơ đồ sequence',
+    desc: 'Ghi một kịch bản trao đổi: participant và thông điệp sync hoặc return.',
+    roleIds: ['ba_sa'],
+    paramsHint:
+      '{ title?: string, participants: ["Người dùng", "API", "CSDL"], messages: [{ from, to, label, kind?: "sync"|"return" }] }'
+  },
+  {
+    id: 'upsert_architecture',
+    name: 'Ghi kiến trúc MVC hoặc 4 tầng',
+    desc: 'MVC gồm view, controller, model. 4 tầng gồm presentation, application, domain, data. Không nhảy cóc.',
+    roleIds: ['ba_sa'],
+    paramsHint:
+      '{ style: "mvc"|"layers", boxes: [{ id, name, layer, note?: string }], links?: [{ from, to, label?: string }] }'
   },
   {
     id: 'create_document',
@@ -110,6 +142,14 @@ export const AI_TOOL_CATALOG = [
     roleIds: ['planner'],
     paramsHint:
       '{ deadline?: "YYYY-MM-DD", stageIdx?: 0..5, members?: [{ name: string, role: string, side?: "tech"|"dept", perm?: "Admin"|"Edit"|"Approve"|"View" }] }'
+  },
+  {
+    id: 'upsert_raci',
+    name: 'Ghi bảng RACI',
+    desc: 'Ghi trách nhiệm R/A/C/I. Mỗi việc đúng một người A.',
+    roleIds: ['planner'],
+    paramsHint:
+      '{ roles: ["BA", "Dev"], rows: [{ work: string, cells: { "BA": "A", "Dev": "R" } }] }'
   },
 
   // === QA (4) ===
@@ -300,6 +340,33 @@ function defaultNextCode(prefix, existingCodes = [], startNum = 1) {
   return `${prefix}-${String(maxNum + 1).padStart(2, '0')}`;
 }
 
+function ensureModels(project) {
+  if (!project.models || typeof project.models !== 'object' || Array.isArray(project.models)) {
+    project.models = {};
+  }
+  return project.models;
+}
+
+function clipText(value, max) {
+  return String(value || '').replace(/\s+/g, ' ').trim().slice(0, max);
+}
+
+function asList(value) {
+  return Array.isArray(value) ? value : [];
+}
+
+function normalizeErdColumn(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const name = clipText(raw.name, 40).replace(/\s+/g, '_');
+  if (!name) return null;
+  const keyRaw = String(raw.key || '').trim().toUpperCase();
+  const key = keyRaw === 'PK' || keyRaw === 'FK' ? keyRaw : '';
+  const type = clipText(raw.type, 24);
+  if (/float|double/i.test(type)) return { error: 'float', name: name || 'cột' };
+  const ref = clipText(raw.ref, 40);
+  return { name, ...(type ? { type } : {}), ...(key ? { key } : {}), ...(ref ? { ref } : {}) };
+}
+
 export function executeToolCall(toolCall, { state, project, actor = 'Trợ lý AI QLDA', stamp = '', helpers = {} } = {}) {
   if (!toolCall || typeof toolCall !== 'object') {
     return { ok: false, summary: 'Lệnh gọi công cụ không hợp lệ.' };
@@ -327,6 +394,7 @@ export function executeToolCall(toolCall, { state, project, actor = 'Trợ lý A
   project.wireframe = project.wireframe && typeof project.wireframe === 'object' ? project.wireframe : {};
   project.scope = Array.isArray(project.scope) ? project.scope : [];
   project.erd = Array.isArray(project.erd) ? project.erd : [];
+  ensureModels(project);
   project.docs = Array.isArray(project.docs) ? project.docs : [];
   project.items = Array.isArray(project.items) ? project.items : [];
   project.members = Array.isArray(project.members) ? project.members : [];
@@ -577,14 +645,39 @@ export function executeToolCall(toolCall, { state, project, actor = 'Trợ lý A
           return { ok: false, summary: 'Thiếu danh sách bảng ERD (tables[]).' };
         }
         const touched = [];
+        const models = ensureModels(project);
+        const erdModel = models.erd && typeof models.erd === 'object' ? models.erd : { entities: [], relations: [] };
+        const entities = Array.isArray(erdModel.entities) ? [...erdModel.entities] : [];
         for (const tbl of list) {
           if (!tbl || typeof tbl !== 'object') continue;
-          const head = String(tbl.head || '').trim();
-          const body = String(tbl.body || '').trim();
+          const named = clipText(tbl.name, 40);
+          const normalizedCols = asList(tbl.columns).map(normalizeErdColumn);
+          const floatCol = normalizedCols.find((col) => col && col.error === 'float');
+          if (floatCol) {
+            const tblLabel = named || String(tbl.head || '').split('(')[0].trim() || 'ERD';
+            return { ok: false, summary: `Bảng ${tblLabel} cấm kiểu FLOAT/DOUBLE. Tiền tệ dùng DECIMAL.` };
+          }
+          const columns = normalizedCols.filter((col) => col && !col.error);
+          let head = String(tbl.head || '').trim();
+          if (!head && named) {
+            const inside = columns
+              .map((col) => `${col.name}${col.key ? ` ${col.key}` : ''}`)
+              .join(', ');
+            head = inside ? `${named} (${inside})` : named;
+          }
           if (!head) continue;
-          const tblName = head.split('(')[0].trim().toLowerCase();
+          const tblName = (named || head.split('(')[0]).trim();
+          const pkCount = columns.filter((col) => col.key === 'PK').length;
+          if (columns.length > 0 && pkCount !== 1) {
+            return { ok: false, summary: `Bảng ${tblName} phải có đúng một khóa PK.` };
+          }
+          if (columns.some((col) => col.key === 'FK' && !col.ref)) {
+            return { ok: false, summary: `Khóa FK của ${tblName} phải ghi bảng đích trong ref.` };
+          }
+          const body = String(tbl.body || '').trim();
+          const key = tblName.toLowerCase();
           const existing = project.erd.find(
-            (e) => String(e.head || '').split('(')[0].trim().toLowerCase() === tblName
+            (e) => String(e.head || '').split('(')[0].trim().toLowerCase() === key
           );
           if (existing) {
             existing.head = head;
@@ -595,12 +688,233 @@ export function executeToolCall(toolCall, { state, project, actor = 'Trợ lý A
               body: body || `Bảng dữ liệu ${tblName} phục vụ nghiệp vụ ${project.code}.`
             });
           }
+          if (columns.length > 0) {
+            const idx = entities.findIndex((e) => String(e.name || '').toLowerCase() === key);
+            const entity = { name: tblName, columns };
+            if (idx >= 0) entities[idx] = entity;
+            else entities.push(entity);
+          }
           touched.push(tblName);
+        }
+        const relations = asList(params.relations)
+          .map((rel) => {
+            if (!rel || typeof rel !== 'object') return null;
+            const from = clipText(rel.from, 40);
+            const to = clipText(rel.to, 40);
+            if (!from || !to) return null;
+            const fromCard = rel.fromCard === '*' ? '*' : '1';
+            const toCard = rel.toCard === '*' ? '*' : '1';
+            return { from, to, fromCard, toCard };
+          })
+          .filter(Boolean);
+        if (entities.length > 0 || relations.length > 0) {
+          models.erd = {
+            entities,
+            relations: relations.length > 0 ? relations : asList(erdModel.relations)
+          };
         }
         if (touched.length === 0) {
           return { ok: false, summary: 'Không có bảng ERD hợp lệ nào được cập nhật.' };
         }
         result = { ok: true, summary: `Cập nhật ERD MySQL: ${touched.join(', ')}` };
+        break;
+      }
+
+      case 'upsert_use_cases': {
+        const actors = [];
+        const actorIds = new Set();
+        for (const raw of asList(params.actors)) {
+          const name = clipText(raw?.name || raw, 80);
+          if (!name) continue;
+          const id = clipText(raw?.id, 20) || `A${actors.length + 1}`;
+          if (actorIds.has(id)) continue;
+          actorIds.add(id);
+          actors.push({ id, name });
+        }
+        if (actors.length === 0) {
+          return { ok: false, summary: 'Use case cần ít nhất một tác nhân.' };
+        }
+        const cases = [];
+        const caseIds = new Set();
+        for (const raw of asList(params.cases)) {
+          const name = clipText(raw?.name, 80);
+          if (!name) continue;
+          const id = clipText(raw?.id, 20) || `UC-${String(cases.length + 1).padStart(2, '0')}`;
+          if (caseIds.has(id)) continue;
+          const linked = asList(raw?.actors).map((item) => clipText(item, 20)).filter((item) => actorIds.has(item));
+          if (linked.length === 0) {
+            return { ok: false, summary: `Use case "${name}" chưa gắn tác nhân.` };
+          }
+          caseIds.add(id);
+          cases.push({
+            id,
+            name,
+            actors: linked,
+            include: asList(raw?.include).map((item) => clipText(item, 20)),
+            extend: asList(raw?.extend).map((item) => clipText(item, 20))
+          });
+        }
+        if (cases.length === 0) {
+          return { ok: false, summary: 'Use case cần ít nhất một ca sử dụng.' };
+        }
+        for (const item of cases) {
+          item.include = item.include.filter((id) => caseIds.has(id) && id !== item.id);
+          item.extend = item.extend.filter((id) => caseIds.has(id) && id !== item.id);
+        }
+        ensureModels(project).useCases = { actors, cases };
+        result = { ok: true, summary: `Ghi use case: ${actors.length} tác nhân, ${cases.length} ca.` };
+        break;
+      }
+
+      case 'upsert_activity': {
+        const nodes = [];
+        const nodeIds = new Set();
+        for (const raw of asList(params.nodes)) {
+          const type = String(raw?.type || '').trim().toLowerCase();
+          if (!['start', 'task', 'decision', 'end'].includes(type)) continue;
+          const id = clipText(raw?.id, 20);
+          const label = clipText(raw?.label, 80);
+          if (!id || nodeIds.has(id)) continue;
+          if (type !== 'start' && type !== 'end' && !label) continue;
+          nodeIds.add(id);
+          nodes.push({ id, type, label: label || (type === 'start' ? 'Bắt đầu' : 'Kết thúc') });
+        }
+        const starts = nodes.filter((node) => node.type === 'start').length;
+        const ends = nodes.filter((node) => node.type === 'end').length;
+        if (starts !== 1 || ends < 1) {
+          return { ok: false, summary: 'Luồng cần đúng một nút bắt đầu và ít nhất một nút kết thúc.' };
+        }
+        const edges = asList(params.edges)
+          .map((raw) => {
+            const from = clipText(raw?.from, 20);
+            const to = clipText(raw?.to, 20);
+            if (!nodeIds.has(from) || !nodeIds.has(to) || from === to) return null;
+            const label = clipText(raw?.label, 24);
+            return { from, to, ...(label ? { label } : {}) };
+          })
+          .filter(Boolean);
+        for (const node of nodes) {
+          if (node.type !== 'decision') continue;
+          const outs = edges.filter((edge) => edge.from === node.id).length;
+          if (outs !== 2) {
+            return { ok: false, summary: `Nhánh "${node.label}" phải có đúng 2 đường ra.` };
+          }
+        }
+        ensureModels(project).activity = {
+          title: clipText(params.title, 80),
+          nodes,
+          edges
+        };
+        result = { ok: true, summary: `Ghi luồng hoạt động: ${nodes.length} nút, ${edges.length} mũi tên.` };
+        break;
+      }
+
+      case 'upsert_sequence': {
+        const participants = asList(params.participants).map((item) => clipText(item, 40)).filter(Boolean).slice(0, 6);
+        if (participants.length < 2) {
+          return { ok: false, summary: 'Sequence cần từ 2 thành phần tham gia.' };
+        }
+        const known = new Set(participants);
+        const messages = [];
+        for (const raw of asList(params.messages)) {
+          const from = clipText(raw?.from, 40);
+          const to = clipText(raw?.to, 40);
+          const label = clipText(raw?.label, 80);
+          if (!known.has(from) || !known.has(to) || !label) continue;
+          const kind = String(raw?.kind || 'sync').toLowerCase() === 'return' ? 'return' : 'sync';
+          messages.push({ from, to, label, kind });
+        }
+        if (messages.length === 0) {
+          return { ok: false, summary: 'Sequence cần ít nhất một thông điệp giữa các thành phần đã khai.' };
+        }
+        ensureModels(project).sequence = {
+          title: clipText(params.title, 80),
+          participants,
+          messages: messages.slice(0, 12)
+        };
+        result = { ok: true, summary: `Ghi sequence "${clipText(params.title, 80) || 'kịch bản'}": ${messages.length} thông điệp.` };
+        break;
+      }
+
+      case 'upsert_architecture': {
+        const style = String(params.style || '').trim().toLowerCase() === 'layers' ? 'layers' : 'mvc';
+        const allowed = style === 'mvc'
+          ? new Set(['view', 'controller', 'model'])
+          : new Set(['presentation', 'application', 'domain', 'data']);
+        const boxes = [];
+        const ids = new Set();
+        for (const raw of asList(params.boxes)) {
+          const layer = String(raw?.layer || '').trim().toLowerCase();
+          const name = clipText(raw?.name, 60);
+          const id = clipText(raw?.id, 20);
+          if (!allowed.has(layer) || !name || !id || ids.has(id)) continue;
+          ids.add(id);
+          const note = clipText(raw?.note, 80);
+          boxes.push({ id, name, layer, ...(note ? { note } : {}) });
+        }
+        const layers = new Set(boxes.map((box) => box.layer));
+        const required = style === 'mvc' ? ['view', 'controller', 'model'] : ['presentation', 'domain', 'data'];
+        if (required.some((layer) => !layers.has(layer))) {
+          return {
+            ok: false,
+            summary: style === 'mvc'
+              ? 'MVC cần đủ view, controller và model.'
+              : '4 tầng cần đủ presentation, domain và data.'
+          };
+        }
+        const links = asList(params.links)
+          .map((raw) => {
+            const from = clipText(raw?.from, 20);
+            const to = clipText(raw?.to, 20);
+            if (!ids.has(from) || !ids.has(to) || from === to) return null;
+            const fromBox = boxes.find((box) => box.id === from);
+            const toBox = boxes.find((box) => box.id === to);
+            const order = style === 'mvc'
+              ? ['view', 'controller', 'model']
+              : ['presentation', 'application', 'domain', 'data'];
+            const presentOrder = order.filter((layer) => layers.has(layer));
+            const fromIdx = presentOrder.indexOf(fromBox.layer);
+            const toIdx = presentOrder.indexOf(toBox.layer);
+            if (fromIdx < 0 || toIdx < 0 || toIdx < fromIdx || toIdx - fromIdx > 1) return null;
+            const label = clipText(raw?.label, 40);
+            return { from, to, ...(label ? { label } : {}) };
+          })
+          .filter(Boolean);
+        ensureModels(project).architecture = { style, boxes, links };
+        result = { ok: true, summary: `Ghi kiến trúc ${style === 'mvc' ? 'MVC' : '4 tầng'}: ${boxes.length} khối.` };
+        break;
+      }
+
+      case 'upsert_raci': {
+        const roles = asList(params.roles).map((role) => clipText(role, 40)).filter(Boolean).slice(0, 6);
+        if (roles.length < 2) {
+          return { ok: false, summary: 'RACI cần ít nhất hai vai trò.' };
+        }
+        const rows = [];
+        for (const raw of asList(params.rows)) {
+          const work = clipText(raw?.work, 80);
+          if (!work || !raw?.cells || typeof raw.cells !== 'object') continue;
+          const cells = {};
+          let accountable = 0;
+          for (const role of roles) {
+            const mark = String(raw.cells[role] || '').trim().toUpperCase();
+            if (!mark) continue;
+            if (!['R', 'A', 'C', 'I'].includes(mark)) {
+              return { ok: false, summary: `Ô RACI của "${work}" chỉ nhận R, A, C hoặc I.` };
+            }
+            if (mark === 'A') accountable += 1;
+            cells[role] = mark;
+          }
+          if (accountable !== 1) {
+            return { ok: false, summary: `Việc "${work}" phải có đúng một người chịu trách nhiệm cuối (A).` };
+          }
+          rows.push({ work, cells });
+        }
+        if (rows.length === 0) {
+          return { ok: false, summary: 'RACI cần ít nhất một việc.' };
+        }
+        ensureModels(project).raci = { roles, rows: rows.slice(0, 8) };
+        result = { ok: true, summary: `Ghi RACI: ${roles.length} vai trò, ${rows.length} việc.` };
         break;
       }
 

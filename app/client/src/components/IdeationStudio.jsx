@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import { CommentPin } from './ContextualComment';
 import SlideDeckViewer from './SlideDeckViewer';
+import { daysPastDeadline, formatViDate, projectIsOverdue } from '../dates';
 import { generateProjectPresentation } from '../api';
 
 const CARD_CLS =
@@ -776,6 +777,12 @@ export default function IdeationStudio({
 
   return (
     <div className="space-y-4">
+      {projectIsOverdue(project) && (
+        <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs leading-relaxed text-rose-800">
+          Hạn V1 {formatViDate(project.deadline)} đã qua {daysPastDeadline(project.deadline)} ngày.
+          Slide có thể vẫn in mốc cũ. Cổng ký nghiệm thu chỉ mở khi đủ tiêu chí AC, không theo điểm trên slide.
+        </div>
+      )}
       {/* SINGLE COMPACT TOP STRIP: 4 Horizontal Tabs (Left) + 1 Grouped Icon Pill Bar & Primary Status Pill (Right) */}
       <div
         data-comment-zone="Ý tưởng & Trình bày"

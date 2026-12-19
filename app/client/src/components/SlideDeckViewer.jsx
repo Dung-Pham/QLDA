@@ -1,4 +1,4 @@
-import React, { useEffect, useId, useMemo, useState } from 'react';
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
@@ -1013,216 +1013,150 @@ function buildStandaloneHtml(presentation) {
 // 8 HIGH-CONTRAST KEYNOTE 16:9 SLIDE LAYOUTS
 // ============================================================================
 
+function SlideHeadline({ children, large = false }) {
+  return (
+    <h2
+      className={`font-black tracking-tight text-[#0B1220] leading-[1.02] ${
+        large
+          ? 'text-[30px] @xl:text-[40px] line-clamp-4'
+          : 'text-[24px] @xl:text-[32px] line-clamp-3'
+      }`}
+    >
+      {children}
+    </h2>
+  );
+}
+
+function pointParts(pt) {
+  if (typeof pt === 'string') return { title: '', desc: pt };
+  return {
+    title: pt?.title || pt?.label || '',
+    desc: pt?.desc || pt?.text || pt?.description || '',
+  };
+}
+
+function MetricFigure({ metric, giant = false }) {
+  const value = String(metric?.value || '—');
+  const huge = giant && value.length <= 6;
+  return (
+    <div className="min-w-0">
+      <div
+        className={`font-black tracking-tight text-[#2563EB] tabular-nums leading-[1.05] break-words ${
+          huge ? 'text-[48px] @xl:text-[64px]' : 'text-[26px] @xl:text-[32px]'
+        }`}
+      >
+        {value}
+      </div>
+      <div className="mt-1.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-500 line-clamp-2">
+        {metric?.label || ''}
+      </div>
+      {metric?.delta ? (
+        <div className="mt-1 text-[13px] font-bold text-emerald-600 line-clamp-1">{metric.delta}</div>
+      ) : null}
+    </div>
+  );
+}
+
 function SlideCanvasBody({ slide, presentation, fullscreen = false }) {
   const layout = normalizeLayout(slide?.layout);
-  const titleCls = fullscreen
-    ? 'text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900 leading-tight'
-    : 'text-xl sm:text-2xl font-extrabold tracking-tight text-slate-900 leading-tight';
+  const title = slide?.title || presentation?.title || 'Nội dung trình bày';
 
-  // 1. HERO_COVER (Asymmetric 56/44 split on pastel-blue editorial mesh)
   if (layout === 'hero_cover') {
     const metrics = Array.isArray(slide.metrics || slide.kpis)
       ? (slide.metrics || slide.kpis).slice(0, 3)
       : [];
     const hasSvg = Boolean(slide.svgVisual && String(slide.svgVisual).includes('<svg'));
+    const kicker = slide.kicker || slide.tag || presentation?.audience || 'Tổng quan';
 
     return (
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-7 lg:gap-9 items-center h-full">
-        <div className="lg:col-span-7 space-y-5">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#E0EEFF] text-[#1D4ED8] text-[11px] font-bold uppercase tracking-wider">
-              <Users className="w-3 h-3" />
-              {slide.kicker || presentation?.audience || slide.tag || 'TỔNG QUAN ĐIỀU HÀNH'}
-            </span>
-            {presentation?.generatedAt && (
-              <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-400">
-                <Clock className="w-3 h-3" />
-                {presentation.generatedAt}
-              </span>
-            )}
+      <div className="h-full flex flex-col justify-center gap-6">
+        <div className="grid grid-cols-1 @xl:grid-cols-12 gap-6 items-center">
+          <div className={`${hasSvg ? '@xl:col-span-7' : '@xl:col-span-12'} min-w-0 flex flex-col justify-center gap-4`}>
+            <div className="text-[11px] font-bold uppercase tracking-[0.22em] text-[#2563EB] line-clamp-1">
+              {kicker}
+            </div>
+            <SlideHeadline large>{title}</SlideHeadline>
           </div>
-
-          <div className="space-y-3">
-            <h2
-              className={`font-extrabold tracking-tight text-slate-900 leading-[1.12] ${
-                fullscreen ? 'text-3xl sm:text-4xl' : 'text-2xl sm:text-[32px]'
-              }`}
-            >
-              {slide.title || presentation?.title}
-            </h2>
-            {(slide.subtitle || presentation?.subtitle) && (
-              <p
-                className={`text-slate-600 leading-relaxed max-w-xl ${
-                  fullscreen ? 'text-[15px]' : 'text-sm'
-                }`}
-              >
-                {slide.subtitle || presentation?.subtitle}
-              </p>
-            )}
-          </div>
-
-          {hasSvg && metrics.length > 0 && (
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
-              {metrics.map((m, idx) => (
-                <div
-                  key={idx}
-                  className="min-w-0 rounded-xl bg-white/85 backdrop-blur-xs border border-slate-200/70 px-3 py-2.5 shadow-[0_2px_10px_rgba(37,99,235,0.04)] space-y-1"
-                >
-                  <div className="text-[11px] font-medium text-slate-500 truncate">{m.label}</div>
-                  <div className="flex flex-wrap items-baseline gap-1">
-                    <span className="text-base sm:text-lg font-extrabold tabular-nums tracking-tight text-[#1D4ED8] break-words">
-                      {m.value}
-                    </span>
-                    {m.delta && (
-                      <span className="inline-flex items-center px-1.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-bold leading-tight">
-                        {m.delta}
-                      </span>
-                    )}
-                  </div>
-                </div>
-              ))}
+          {hasSvg && (
+            <div className="@xl:col-span-5 min-w-0">
+              <div className="w-full aspect-[4/3] overflow-hidden">
+                <SafeSvgCanvas svgString={slide.svgVisual} className="w-full h-full" />
+              </div>
             </div>
           )}
         </div>
-
-        <div className="lg:col-span-5">
-          {hasSvg ? (
-            <div className="rounded-2xl bg-white/90 border border-slate-200/70 shadow-[0_14px_36px_rgba(37,99,235,0.08)] p-1.5 sm:p-2 flex items-center justify-center aspect-[480/340] w-full overflow-hidden">
-              <SafeSvgCanvas svgString={slide.svgVisual} className="w-full h-full" />
-            </div>
-          ) : metrics.length > 0 ? (
-            <div className="rounded-2xl bg-white/90 border border-[#DCEBFF] shadow-[0_12px_32px_rgba(37,99,235,0.06)] p-5 sm:p-6 space-y-4">
-              {metrics.map((m, idx) => (
-                <div key={idx} className="flex items-stretch gap-3.5">
-                  <div className="w-1 rounded-full bg-[#2563EB] shrink-0" />
-                  <div className="min-w-0 space-y-0.5">
-                    <div className="text-xs font-medium text-slate-500">{m.label}</div>
-                    <div className="flex flex-wrap items-baseline gap-2">
-                      <span className="text-2xl sm:text-3xl font-black tabular-nums tracking-tight text-[#1D4ED8]">
-                        {m.value}
-                      </span>
-                      {m.delta && (
-                        <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[11px] font-bold">
-                          {m.delta}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          ) : null}
-        </div>
+        {metrics.length > 0 && (
+          <div className="grid grid-cols-3 gap-6 border-t border-slate-200/80 pt-4">
+            {metrics.map((m, idx) => (
+              <MetricFigure key={idx} metric={m} giant={!hasSvg} />
+            ))}
+          </div>
+        )}
       </div>
     );
   }
 
-  // 2. BENTO_GRID (12-col asymmetric Bento: Left 5 Hero Tile | Right 7 2x2 Supporting Tiles)
   if (layout === 'bento_grid') {
     const rawItems = Array.isArray(slide.tiles || slide.cards || slide.features)
       ? slide.tiles || slide.cards || slide.features
       : [];
     const heroTile = slide.heroTile || rawItems[0] || {
-      badge: 'TRỌNG TÂM',
+      badge: '01',
       title: slide.title,
-      desc: slide.subtitle || 'Tổng hợp các năng lực cốt lõi của hệ thống.',
+      desc: '',
     };
     const supportTiles = (slide.heroTile ? rawItems : rawItems.slice(1)).slice(0, 4);
+    const heroStat = String(heroTile.stat || heroTile.metric || heroTile.badge || heroTile.code || '01');
+    const shortStat = heroStat.length <= 8;
 
     return (
-      <div className="space-y-5">
-        <div className="space-y-1">
-          <h2 className={titleCls}>{slide.title}</h2>
-          {slide.subtitle && (
-            <p className="text-xs sm:text-sm text-slate-500 max-w-2xl">{slide.subtitle}</p>
-          )}
-        </div>
-
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
-          {/* Left 5 cols: Hero Bento Tile */}
-          <div className="lg:col-span-5 rounded-2xl bg-gradient-to-br from-[#EEF5FF] to-[#E0EEFF]/70 border border-[#D4E6FF] p-6 flex flex-col justify-between gap-5">
-            <div className="space-y-3">
-              <div className="flex items-center justify-between gap-2">
-                <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-white/90 text-[#1D4ED8] text-[11px] font-bold tracking-wide uppercase shadow-2xs">
-                  {heroTile.badge || heroTile.code || heroTile.ver || 'TRỌNG TÂM'}
-                </span>
-                {heroTile.ver && heroTile.badge && (
-                  <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-[#2563EB] text-white text-[10px] font-bold">
-                    {heroTile.ver}
-                  </span>
-                )}
-              </div>
-              {(heroTile.stat || heroTile.metric) && (
-                <div className="text-4xl sm:text-5xl font-black tracking-tight text-[#1D4ED8] tabular-nums leading-none pt-1">
-                  {heroTile.stat || heroTile.metric}
-                </div>
-              )}
+      <div className="h-full flex flex-col gap-4 min-h-0">
+        <SlideHeadline>{title}</SlideHeadline>
+        <div className="flex-1 grid grid-cols-1 @xl:grid-cols-12 gap-3 min-h-0">
+          <div className="@xl:col-span-5 rounded-3xl bg-[#0B1220] text-white p-6 flex flex-col justify-center gap-3 min-h-[180px]">
+            <div className="text-[11px] font-bold uppercase tracking-[0.18em] text-blue-200 line-clamp-1">
+              {heroTile.badge || heroTile.code || 'Trọng tâm'}
             </div>
-
-            <div className="space-y-1.5">
-              <div className={`font-extrabold text-slate-900 leading-snug ${fullscreen ? 'text-xl' : 'text-lg'}`}>
-                {heroTile.title || heroTile.name}
-              </div>
-              {(heroTile.desc || heroTile.description) && (
-                <p className={`text-slate-600 leading-relaxed ${fullscreen ? 'text-sm' : 'text-xs sm:text-[13px]'}`}>
-                  {heroTile.desc || heroTile.description}
-                </p>
-              )}
+            <div
+              className={`font-black tracking-tight leading-[1.05] ${
+                shortStat ? 'text-[48px] @xl:text-[60px]' : 'text-[26px] @xl:text-[32px] line-clamp-3'
+              }`}
+            >
+              {heroStat}
+            </div>
+            <div className="text-lg font-bold leading-snug line-clamp-2">
+              {heroTile.title || heroTile.name}
             </div>
           </div>
-
-          {/* Right 7 cols: 2x2 Supporting Tiles */}
-          <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-            {supportTiles.map((tile, idx) => {
-              const isV1 = /^v1(\.0)?$/i.test(String(tile.ver || '').trim());
-              return (
-                <div
-                  key={idx}
-                  className="rounded-2xl bg-[#F8FAFC] border border-slate-200/70 p-4 flex flex-col justify-between gap-2 hover:border-[#BFDBFE] hover:bg-[#F8FBFF] transition-colors"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-[#E0EEFF] text-[#1D4ED8] text-[10.5px] font-bold tracking-wide">
-                      {tile.badge || tile.code || `0${idx + 1}`}
-                    </span>
-                    {tile.ver && (
-                      <span
-                        className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold ${
-                          isV1 ? 'bg-[#E0EEFF] text-[#2563EB]' : 'bg-slate-200/70 text-slate-600'
-                        }`}
-                      >
-                        {tile.ver}
-                      </span>
-                    )}
-                    {tile.stat && (
-                      <span className="text-xs font-extrabold text-[#1D4ED8] tabular-nums">{tile.stat}</span>
-                    )}
-                  </div>
-                  <div className="space-y-1">
-                    <div className={`font-bold text-slate-900 leading-snug ${fullscreen ? 'text-[15px]' : 'text-sm'}`}>
-                      {tile.title || tile.name}
-                    </div>
-                    {(tile.desc || tile.description) && (
-                      <p className="text-xs text-slate-500 leading-relaxed line-clamp-2">
-                        {tile.desc || tile.description}
-                      </p>
-                    )}
-                  </div>
+          <div className="@xl:col-span-7 grid grid-cols-1 @md:grid-cols-2 gap-3 content-start">
+            {supportTiles.map((tile, idx) => (
+              <div key={idx} className="rounded-2xl bg-[#F4F6F8] px-4 py-4 flex flex-col gap-2">
+                <div className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#2563EB] line-clamp-1">
+                  {tile.badge || tile.code || String(idx + 1).padStart(2, '0')}
                 </div>
-              );
-            })}
+                <div className="text-base font-bold text-[#0B1220] leading-snug line-clamp-2">
+                  {tile.title || tile.name}
+                </div>
+                {(tile.desc || tile.description) && (
+                  <p className="text-[13px] text-slate-500 leading-snug line-clamp-2">
+                    {tile.desc || tile.description}
+                  </p>
+                )}
+              </div>
+            ))}
           </div>
         </div>
       </div>
     );
   }
 
-  // 3. BIG_STAT (Editorial contrast stage: Left 42% Focal Panel | Right 58% Bars + Takeaways)
   if (layout === 'big_stat') {
     const metrics = Array.isArray(slide.metrics) ? slide.metrics : [];
-    const heroStat = slide.heroStat || slide.bigStat || metrics[0] || {
-      value: '78%',
-      label: slide.chartTitle || 'Hiệu quả cải thiện dự kiến',
-      delta: 'Tối ưu vượt trội',
+    const heroStat = (slide.statValue
+      ? { value: slide.statValue, label: slide.statLabel, delta: slide.statDelta }
+      : null) || slide.heroStat || slide.bigStat || metrics[0] || {
+      value: '—',
+      label: slide.chartTitle || '',
     };
     const chartData = Array.isArray(slide.chartData || slide.bars)
       ? (slide.chartData || slide.bars).slice(0, 4)
@@ -1231,209 +1165,159 @@ function SlideCanvasBody({ slide, presentation, fullscreen = false }) {
       1,
       ...chartData.flatMap((d) => [Number(d.before) || 0, Number(d.after) || 0])
     );
-
     const rawTakeaways = slide.takeaways || slide.bullets || slide.insights;
-    const takeaways = Array.isArray(rawTakeaways)
-      ? rawTakeaways.slice(0, 3)
-      : metrics.slice(1, 4).map((m) => `${m.label}: ${m.value}${m.delta ? ` (${m.delta})` : ''}`);
+    const takeaways = Array.isArray(rawTakeaways) ? rawTakeaways.slice(0, 3) : [];
+
+    const statLabel = heroStat.label && heroStat.label !== title ? heroStat.label : '';
 
     return (
-      <div className="space-y-5">
-        <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h2 className={titleCls}>{slide.title}</h2>
-          {slide.chartTitle && (
-            <span className="text-xs font-semibold text-slate-400">{slide.chartTitle}</span>
+      <div className="h-full flex flex-col gap-4">
+        <SlideHeadline>{title}</SlideHeadline>
+        <div className="flex-1 grid grid-cols-1 @xl:grid-cols-12 gap-8 items-center min-h-0">
+        <div className="@xl:col-span-4 min-w-0">
+          <div
+            className={`font-black tracking-tight text-[#2563EB] tabular-nums leading-none break-words ${
+              String(heroStat.value || '').length <= 6
+                ? 'text-[64px] @xl:text-[84px]'
+                : 'text-[36px] @xl:text-[48px]'
+            }`}
+          >
+            {heroStat.value}
+          </div>
+          {statLabel && (
+            <div className="mt-3 text-base font-bold text-[#0B1220] leading-snug line-clamp-2">
+              {statLabel}
+            </div>
+          )}
+          {heroStat.delta && (
+            <div className="mt-2 text-sm font-bold text-emerald-600 line-clamp-1">{heroStat.delta}</div>
           )}
         </div>
-
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-          {/* Left ~42% (5 cols): Deep-pastel Focal Panel */}
-          <div className="lg:col-span-5 rounded-2xl bg-[#EFF6FF] border border-[#DBEAFE] p-6 flex flex-col justify-center gap-3.5">
-            <span className="inline-flex self-start items-center px-2.5 py-0.5 rounded-full bg-white text-[#1D4ED8] text-[10.5px] font-bold uppercase tracking-wider border border-[#DBEAFE]">
-              Chỉ số trọng tâm
-            </span>
-            <div className="text-5xl sm:text-6xl font-black tracking-tight text-[#1D4ED8] tabular-nums leading-none">
-              {heroStat.value}
-            </div>
-            <div className={`font-bold text-slate-900 leading-snug ${fullscreen ? 'text-lg' : 'text-base'}`}>
-              {heroStat.label}
-            </div>
-            {heroStat.delta && (
-              <div>
-                <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200/80 text-xs font-bold">
-                  <Sparkles className="w-3 h-3" />
-                  {heroStat.delta}
-                </span>
-              </div>
-            )}
-            {heroStat.sublabel && (
-              <p className="text-xs text-slate-600 leading-relaxed pt-1">{heroStat.sublabel}</p>
-            )}
-          </div>
-
-          {/* Right ~58% (7 cols): Comparative Bars + 3 Takeaways */}
-          <div className="lg:col-span-7 flex flex-col justify-between gap-5">
-            {chartData.length > 0 && (
-              <div className="space-y-3.5">
-                <div className="flex items-center gap-4 text-[11px] font-medium text-slate-500">
-                  <span className="inline-flex items-center gap-1.5">
-                    <span className="w-2.5 h-2.5 rounded-xs bg-slate-300" />
-                    Trước triển khai
-                  </span>
-                  <span className="inline-flex items-center gap-1.5">
-                    <span className="w-2.5 h-2.5 rounded-xs bg-[#2563EB]" />
-                    Sau triển khai
-                  </span>
-                </div>
-
-                <div className="space-y-3">
-                  {chartData.map((d, idx) => {
-                    const bVal = Number(d.before) || 0;
-                    const aVal = Number(d.after) || 0;
-                    const bPct = Math.max(4, Math.round((bVal / maxVal) * 100));
-                    const aPct = Math.max(4, Math.round((aVal / maxVal) * 100));
-                    const unit = d.unit ? ` ${d.unit}` : '';
-                    const deltaText = computeDeltaBadge(bVal, aVal);
-
-                    return (
-                      <div key={idx} className="space-y-1">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs font-semibold text-slate-700">{d.label}</span>
-                          {deltaText && (
-                            <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[10.5px] font-bold tabular-nums">
-                              {deltaText}
-                            </span>
-                          )}
-                        </div>
-                        <div className="space-y-1">
-                          <div className="flex items-center gap-2.5">
-                            <div className="flex-1 h-2 rounded-full bg-slate-100 overflow-hidden">
-                              <div
-                                className="h-full rounded-full bg-slate-300 transition-all duration-500"
-                                style={{ width: `${bPct}%` }}
-                              />
-                            </div>
-                            <span className="w-16 text-right text-[11px] font-semibold tabular-nums text-slate-400 shrink-0">
-                              {bVal}
-                              {unit}
-                            </span>
-                          </div>
-                          <div className="flex items-center gap-2.5">
-                            <div className="flex-1 h-2.5 rounded-full bg-[#EFF6FF] overflow-hidden">
-                              <div
-                                className="h-full rounded-full bg-[#2563EB] transition-all duration-500"
-                                style={{ width: `${aPct}%` }}
-                              />
-                            </div>
-                            <span className="w-16 text-right text-xs font-bold tabular-nums text-slate-900 shrink-0">
-                              {aVal}
-                              {unit}
-                            </span>
-                          </div>
-                        </div>
+        <div className="@xl:col-span-8 min-w-0 flex flex-col justify-center gap-4">
+          {chartData.length > 0 ? (
+            <div className="space-y-4">
+              {chartData.map((d, idx) => {
+                const bVal = Number(d.before) || 0;
+                const aVal = Number(d.after) || 0;
+                const bPct = Math.max(6, Math.round((bVal / maxVal) * 100));
+                const aPct = Math.max(6, Math.round((aVal / maxVal) * 100));
+                const unit = d.unit ? ` ${d.unit}` : '';
+                return (
+                  <div key={idx}>
+                    <div className="mb-1.5 text-sm font-bold text-[#0B1220] line-clamp-1">{d.label}</div>
+                    <div className="flex items-center gap-3">
+                      <div className="flex-1 h-3 rounded-full bg-slate-200 overflow-hidden">
+                        <div className="h-full rounded-full bg-slate-400" style={{ width: `${bPct}%` }} />
                       </div>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-
-            {takeaways.length > 0 && (
-              <div className="rounded-xl bg-[#F8FAFC] border border-slate-200/70 p-4 space-y-2">
-                <div className="text-[10.5px] font-bold uppercase tracking-wider text-slate-400">
-                  Điểm nhấn điều hành
-                </div>
-                <ul className="space-y-2">
-                  {takeaways.map((item, idx) => (
-                    <li key={idx} className="flex items-start gap-2.5 text-xs sm:text-[13px] text-slate-700 leading-snug">
-                      <span className="w-4 h-4 rounded-full bg-[#E0EEFF] text-[#1D4ED8] flex items-center justify-center shrink-0 mt-0.5">
-                        <Check className="w-2.5 h-2.5 stroke-[3]" />
+                      <span className="w-16 text-right text-xs font-semibold tabular-nums text-slate-400">
+                        {bVal}{unit}
                       </span>
-                      <span>{typeof item === 'string' ? item : item?.text || item?.title || ''}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
-          </div>
+                    </div>
+                    <div className="mt-1.5 flex items-center gap-3">
+                      <div className="flex-1 h-3.5 rounded-full bg-[#E7F0FF] overflow-hidden">
+                        <div className="h-full rounded-full bg-[#2563EB]" style={{ width: `${aPct}%` }} />
+                      </div>
+                      <span className="w-16 text-right text-sm font-black tabular-nums text-[#0B1220]">
+                        {aVal}{unit}
+                      </span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {takeaways.map((item, idx) => (
+                <div key={idx} className="text-lg font-semibold text-[#0B1220] leading-snug line-clamp-2">
+                  {typeof item === 'string' ? item : item?.text || item?.title || ''}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
         </div>
       </div>
     );
   }
 
-  // 4. VISUAL_SPLIT (50/50 Editorial Split respecting slide.visualSide === 'left' | 'right')
   if (layout === 'visual_split') {
     const isVisualLeft = slide.visualSide === 'left';
     const points = Array.isArray(slide.points || slide.bullets || slide.items)
-      ? (slide.points || slide.bullets || slide.items).slice(0, 4)
+      ? (slide.points || slide.bullets || slide.items).slice(0, 3)
       : [];
     const hasSvg = Boolean(slide.svgVisual && String(slide.svgVisual).includes('<svg'));
 
-    return (
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-7 lg:gap-9 items-center h-full">
-        {/* Visual Half */}
-        <div className={`lg:col-span-6 space-y-2.5 ${isVisualLeft ? 'lg:order-1' : 'lg:order-2'}`}>
-          <div className="rounded-2xl bg-[#F8FAFF] border border-slate-200/70 p-2 flex items-center justify-center aspect-[480/340] w-full overflow-hidden">
-            {hasSvg ? (
-              <SafeSvgCanvas svgString={slide.svgVisual} className="w-full h-full" />
-            ) : (
-              <div className="text-center space-y-2 py-8">
-                <div className="w-12 h-12 rounded-2xl bg-[#E0EEFF] text-[#2563EB] flex items-center justify-center mx-auto">
-                  <Sparkles className="w-6 h-6" />
-                </div>
-                <div className="text-xs font-semibold text-slate-500">Minh họa trực quan</div>
-              </div>
-            )}
-          </div>
-          {slide.visualCaption && (
-            <p className="text-center text-[11.5px] font-medium text-slate-400">
-              {slide.visualCaption}
-            </p>
-          )}
-        </div>
-
-        {/* Content Half */}
-        <div className={`lg:col-span-6 space-y-5 ${isVisualLeft ? 'lg:order-2' : 'lg:order-1'}`}>
-          <div className="space-y-2">
-            <h2 className={titleCls}>{slide.title}</h2>
-            {slide.subtitle && (
-              <p className="text-xs sm:text-sm text-slate-500 leading-relaxed">{slide.subtitle}</p>
-            )}
-          </div>
-
-          <div className="space-y-4">
+    if (!hasSvg) {
+      const cols = points.length >= 3 ? '@xl:grid-cols-3' : '@xl:grid-cols-2';
+      return (
+        <div className="h-full flex flex-col gap-6">
+          <SlideHeadline>{title}</SlideHeadline>
+          <div className={`grid grid-cols-1 ${cols} gap-6 flex-1`}>
             {points.map((pt, idx) => {
-              const pTitle = typeof pt === 'string' ? '' : pt?.title || pt?.label || '';
-              const pDesc = typeof pt === 'string' ? pt : pt?.desc || pt?.text || '';
+              const parts = pointParts(pt);
+              const head = parts.title || parts.desc;
+              const caption = parts.title ? parts.desc : '';
               return (
-                <div key={idx} className="flex items-start gap-3.5">
-                  <span className="w-7 h-7 rounded-lg bg-[#EFF6FF] border border-[#DBEAFE] text-[#1D4ED8] text-xs font-extrabold tabular-nums flex items-center justify-center shrink-0 mt-0.5">
+                <div key={idx} className="border-t-[3px] border-[#2563EB] pt-4">
+                  <div className="text-[42px] font-black tracking-tight text-[#2563EB] leading-none">
                     {String(idx + 1).padStart(2, '0')}
-                  </span>
-                  <div className="min-w-0 space-y-0.5">
-                    {pTitle && (
-                      <div className={`font-bold text-slate-900 leading-snug ${fullscreen ? 'text-[15px]' : 'text-sm'}`}>
-                        {pTitle}
-                      </div>
-                    )}
-                    <p className={`text-slate-600 leading-relaxed ${fullscreen ? 'text-sm' : 'text-[13px]'}`}>
-                      {pDesc}
-                    </p>
                   </div>
+                  <div className="mt-3 text-lg font-bold text-[#0B1220] leading-snug line-clamp-2">{head}</div>
+                  {caption && (
+                    <p className="mt-2 text-sm text-slate-500 leading-snug line-clamp-2">{caption}</p>
+                  )}
                 </div>
               );
             })}
           </div>
         </div>
+      );
+    }
+
+    const visual = (
+      <div className={`@xl:col-span-6 min-w-0 ${isVisualLeft ? '@xl:order-1' : '@xl:order-2'}`}>
+        <div className="w-full aspect-[4/3] overflow-hidden">
+          <SafeSvgCanvas svgString={slide.svgVisual} className="w-full h-full" />
+        </div>
+      </div>
+    );
+    const copy = (
+      <div className={`@xl:col-span-6 min-w-0 flex flex-col justify-center gap-5 ${isVisualLeft ? '@xl:order-2' : '@xl:order-1'}`}>
+        <SlideHeadline>{title}</SlideHeadline>
+        <div className="space-y-4">
+          {points.map((pt, idx) => {
+            const parts = pointParts(pt);
+            return (
+              <div key={idx} className="flex items-start gap-3">
+                <span className="text-2xl font-black text-[#2563EB] leading-none tabular-nums">
+                  {String(idx + 1).padStart(2, '0')}
+                </span>
+                <div className="min-w-0">
+                  <div className="text-base font-bold text-[#0B1220] leading-snug line-clamp-2">
+                    {parts.title || parts.desc}
+                  </div>
+                  {parts.title && parts.desc && (
+                    <p className="mt-0.5 text-sm text-slate-500 line-clamp-1">{parts.desc}</p>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    );
+
+    return (
+      <div className="h-full grid grid-cols-1 @xl:grid-cols-12 gap-8 items-center">
+        {visual}
+        {copy}
       </div>
     );
   }
 
-  // 5. COMPARISON_MATRIX (Crisp 3-column Executive Comparison Table + Verdict Bar)
   if (layout === 'comparison_matrix') {
-    const leftHeader = slide.leftHeader || 'Hiện trạng thủ công';
-    const rightHeader = slide.rightHeader || 'Giải pháp đề xuất';
-
+    const leftHeader = slide.leftHeader || 'Hiện trạng';
+    const rightHeader = slide.rightHeader || 'Đề xuất';
     let rows = Array.isArray(slide.rows) ? slide.rows : [];
     if (rows.length === 0 && (Array.isArray(slide.problems) || Array.isArray(slide.solutions))) {
       const problems = Array.isArray(slide.problems) ? slide.problems : [];
@@ -1445,128 +1329,87 @@ function SlideCanvasBody({ slide, presentation, fullscreen = false }) {
         right: solutions[i] || '—',
       }));
     }
-
+    const shown = rows.slice(0, 3);
     const verdict = slide.verdict || slide.summary || '';
 
     return (
-      <div className="space-y-4">
-        <h2 className={titleCls}>{slide.title}</h2>
-
-        <div className="rounded-2xl border border-slate-200/80 bg-white overflow-hidden shadow-[0_2px_12px_rgba(15,23,42,0.03)]">
-          {/* Header Row */}
-          <div className="grid grid-cols-1 md:grid-cols-12 border-b border-slate-200/80 text-[11px] font-bold uppercase tracking-wider">
-            <div className="md:col-span-3 px-4 py-3 bg-slate-50 text-slate-500">Tiêu chí</div>
-            <div className="md:col-span-4 px-4 py-3 bg-rose-50/75 text-rose-700 border-t md:border-t-0 md:border-l border-slate-200/70">
+      <div className="h-full flex flex-col gap-4 min-h-0">
+        <SlideHeadline>{title}</SlideHeadline>
+        <div className="flex-1 grid grid-cols-1 @xl:grid-cols-2 gap-3 min-h-0">
+          <div className="rounded-3xl bg-[#F3F4F6] p-5 flex flex-col gap-4">
+            <div className="text-[11px] font-bold uppercase tracking-[0.16em] text-slate-500 line-clamp-1">
               {leftHeader}
             </div>
-            <div className="md:col-span-5 px-4 py-3 bg-[#EFF6FF] text-[#1D4ED8] border-t md:border-t-0 md:border-l border-[#DBEAFE]">
-              {rightHeader}
-            </div>
-          </div>
-
-          {/* Data Rows */}
-          <div className="divide-y divide-slate-100">
-            {rows.slice(0, 5).map((row, idx) => (
-              <div key={idx} className="grid grid-cols-1 md:grid-cols-12 items-stretch">
-                <div className="md:col-span-3 px-4 py-3 font-bold text-slate-900 text-xs sm:text-[13px] flex items-center">
-                  {row.criterion || row.label || `Tiêu chí ${idx + 1}`}
+            {shown.map((row, idx) => (
+              <div key={idx}>
+                <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-400 line-clamp-1">
+                  {row.criterion || row.label || row.dimension || ''}
                 </div>
-                <div className="md:col-span-4 px-4 py-3 bg-rose-50/25 text-slate-600 text-xs sm:text-[13px] leading-relaxed md:border-l border-slate-100 flex items-start gap-2">
-                  <span className="w-1.5 h-1.5 rounded-full bg-rose-400 mt-1.5 shrink-0" />
-                  <span>{row.left || row.before || '—'}</span>
-                </div>
-                <div className="md:col-span-5 px-4 py-3 bg-[#F8FBFF] text-slate-800 font-medium text-xs sm:text-[13px] leading-relaxed md:border-l border-[#E6F0FF] flex items-start gap-2">
-                  <span className="w-4 h-4 rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0 mt-0.5">
-                    <Check className="w-2.5 h-2.5 stroke-[3]" />
-                  </span>
-                  <span>{row.right || row.after || '—'}</span>
+                <div className="text-[15px] font-semibold text-slate-700 leading-snug line-clamp-2">
+                  {row.left || row.before || '—'}
                 </div>
               </div>
             ))}
           </div>
-        </div>
-
-        {verdict && (
-          <div className="rounded-xl bg-[#EFF6FF] border border-[#BFDBFE] px-4 py-3 flex items-center gap-2.5">
-            <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-[#2563EB] text-white text-[10px] font-bold uppercase tracking-wider shrink-0">
-              Kết luận
-            </span>
-            <p className={`font-semibold text-[#1E3A8A] leading-snug ${fullscreen ? 'text-sm' : 'text-xs sm:text-[13px]'}`}>
-              {verdict}
-            </p>
+          <div className="rounded-3xl bg-[#0B1220] text-white p-5 flex flex-col gap-4">
+            <div className="text-[11px] font-bold uppercase tracking-[0.16em] text-blue-200 line-clamp-1">
+              {rightHeader}
+            </div>
+            {shown.map((row, idx) => (
+              <div key={idx}>
+                <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-400 line-clamp-1">
+                  {row.criterion || row.label || row.dimension || ''}
+                </div>
+                <div className="text-[15px] font-semibold leading-snug line-clamp-2">
+                  {row.right || row.after || '—'}
+                </div>
+              </div>
+            ))}
+            {verdict && (
+              <div className="mt-auto pt-2 text-base font-bold text-[#93C5FD] leading-snug line-clamp-2">
+                {verdict}
+              </div>
+            )}
           </div>
-        )}
+        </div>
       </div>
     );
   }
 
-  // 6. JOURNEY_FLOW (Persona pill + Horizontal connected step cards + Optional compact SVG diagram)
   if (layout === 'journey_flow') {
     const rawSteps = slide.steps || slide.flowSteps || slide.frames || slide.panels || [];
     const steps = (Array.isArray(rawSteps) ? rawSteps : []).slice(0, 4).map((st, idx) => ({
       title: st?.title || st?.label || st?.step || `Bước ${idx + 1}`,
-      actor: st?.actor || st?.role || st?.step || '',
       outcome: st?.outcome || st?.desc || st?.caption || st?.text || '',
     }));
     const persona = slide.persona || slide.role || '';
-    const hasSvg = Boolean(slide.svgVisual && String(slide.svgVisual).includes('<svg'));
-    const gridCols =
-      steps.length >= 4
-        ? 'md:grid-cols-4'
-        : steps.length === 2
-          ? 'md:grid-cols-2'
-          : 'md:grid-cols-3';
 
     return (
-      <div className="space-y-5">
-        <div className="flex flex-wrap items-center justify-between gap-2.5">
-          <h2 className={titleCls}>{slide.title}</h2>
+      <div className="h-full flex flex-col justify-center gap-8">
+        <div className="flex items-end justify-between gap-4">
+          <div className="min-w-0 flex-1">
+            <SlideHeadline>{title}</SlideHeadline>
+          </div>
           {persona && (
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#E0EEFF] text-[#1D4ED8] text-[11px] font-bold shrink-0">
-              <UserCheck className="w-3.5 h-3.5" />
-              <span>{persona}</span>
-            </span>
+            <div className="shrink-0 text-[11px] font-bold uppercase tracking-[0.16em] text-[#2563EB] line-clamp-1">
+              {persona}
+            </div>
           )}
         </div>
-
-        {hasSvg && (
-          <div className="rounded-2xl bg-white border border-[#E2ECFF] p-3 flex items-center justify-center max-h-[170px]">
-            <SafeSvgCanvas svgString={slide.svgVisual} className="w-full h-full max-h-[145px]" />
-          </div>
-        )}
-
-        <div className={`grid grid-cols-1 ${gridCols} gap-4 items-stretch`}>
+        <div className="relative flex flex-col @xl:flex-row gap-5">
+          {steps.length > 1 && (
+            <div className="hidden @xl:block absolute left-[8%] right-[8%] top-6 h-[2px] bg-[#DBEAFE]" />
+          )}
           {steps.map((st, idx) => (
-            <div key={idx} className="relative flex items-stretch">
-              <div className="flex-1 rounded-2xl bg-white border border-slate-200/80 p-4 shadow-[0_2px_10px_rgba(15,23,42,0.03)] flex flex-col gap-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="w-7 h-7 rounded-full bg-[#2563EB] text-white text-xs font-extrabold tabular-nums flex items-center justify-center shrink-0">
-                    {idx + 1}
-                  </span>
-                  {st.actor && st.actor !== st.title && (
-                    <span
-                      className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold truncate ${getActorPillClass(
-                        st.actor
-                      )}`}
-                    >
-                      {st.actor}
-                    </span>
-                  )}
-                </div>
-
-                <div className={`font-bold text-slate-900 leading-snug ${fullscreen ? 'text-[15px]' : 'text-sm'}`}>
-                  {st.title}
-                </div>
-
-                <p className={`text-slate-600 leading-relaxed flex-1 ${fullscreen ? 'text-[13px]' : 'text-xs'}`}>
-                  {st.outcome}
-                </p>
+            <div key={idx} className="relative flex-1 flex flex-col items-center text-center px-1">
+              <div className="w-12 h-12 rounded-full bg-[#2563EB] text-white text-lg font-black flex items-center justify-center relative z-10">
+                {idx + 1}
               </div>
-
-              {idx < steps.length - 1 && (
-                <div className="hidden md:flex items-center justify-center -mr-3 pl-1 z-10 text-[#2563EB]/60">
-                  <ArrowRight className="w-4 h-4" />
-                </div>
+              <div className="mt-4 text-[15px] font-bold text-[#0B1220] leading-snug line-clamp-2">
+                {st.title}
+              </div>
+              {st.outcome && (
+                <p className="mt-1 text-xs text-slate-500 leading-snug line-clamp-2">{st.outcome}</p>
               )}
             </div>
           ))}
@@ -1575,391 +1418,208 @@ function SlideCanvasBody({ slide, presentation, fullscreen = false }) {
     );
   }
 
-  // 7. UI_SHOWCASE (Miniature macOS App Window Frame + 2-pane preview + 3 numbered callouts ①②③)
   if (layout === 'ui_showcase') {
     const mockup = slide.mockup && typeof slide.mockup === 'object' ? slide.mockup : {};
-    const screenTitle =
-      slide.screenTitle || mockup.screenTitle || slide.windowTitle || 'Giao diện ứng dụng V1.0';
-    const leftTitle = slide.leftTitle || mockup.leftTitle || 'Danh mục xử lý';
-    const rightTitle = slide.rightTitle || mockup.rightTitle || 'Phân tích & Đề xuất trực tiếp';
+    const screenTitle = slide.screenTitle || mockup.screenTitle || slide.windowTitle || 'Ứng dụng';
+    const leftTitle = slide.leftTitle || mockup.leftTitle || 'Danh mục';
+    const rightTitle = slide.rightTitle || mockup.rightTitle || 'Nội dung';
     const rawLeftItems = slide.leftItems || mockup.leftItems || slide.items || [];
     const leftItems = (Array.isArray(rawLeftItems) && rawLeftItems.length > 0
       ? rawLeftItems.slice(0, 4)
-      : [
-          { label: 'Hồ sơ #01 — Đang kiểm tra', status: 'active' },
-          { label: 'Hồ sơ #02 — Đã đối soát', status: 'done' },
-          { label: 'Hồ sơ #03 — Chờ duyệt', status: 'pending' },
-        ]
+      : ['Mục 01', 'Mục 02', 'Mục 03']
     ).map((it, idx) =>
       typeof it === 'string'
-        ? { label: it, status: idx === 0 ? 'active' : idx === 1 ? 'done' : 'pending' }
+        ? { label: it, status: idx === 0 ? 'active' : 'pending' }
         : {
-            label: it?.label || it?.title || it?.name || `Hạng mục ${idx + 1}`,
-            meta: it?.meta || it?.tag || '',
+            label: it?.label || it?.title || it?.name || `Mục ${idx + 1}`,
             status: it?.status || (idx === 0 ? 'active' : 'pending'),
           }
     );
-
-    const highlightedClause =
+    const highlighted =
       slide.highlightedClause ||
       slide.highlight ||
       mockup.highlightedClause ||
       mockup.highlight ||
       slide.rightBody ||
-      'Hệ thống tự động phân tích trọng tâm & đề xuất phương án xử lý chuẩn hóa ngay trên màn hình.';
-    const rightNotes = Array.isArray(slide.rightItems || mockup.rightItems)
-      ? (slide.rightItems || mockup.rightItems).slice(0, 3)
-      : [];
-
-    const rawAnnotations = slide.annotations || slide.callouts || slide.highlights || [];
-    const annotations = (Array.isArray(rawAnnotations) && rawAnnotations.length > 0
-      ? rawAnnotations.slice(0, 3)
-      : [
-          { title: 'Chọn nhanh đầu việc', desc: 'Danh sách trực quan bên trái, không cần mở nhiều file rời rạc.' },
-          { title: 'Tô sáng điểm trọng yếu', desc: 'Tự động đánh dấu nội dung cần kiểm duyệt ngay trên màn hình.' },
-          { title: 'Xác nhận 1 chạm', desc: 'Lưu vết phê duyệt và đồng bộ trạng thái tức thì.' },
-        ]
-    ).map((a, idx) =>
-      typeof a === 'string'
-        ? { title: `Điểm nổi bật ${idx + 1}`, desc: a }
-        : { title: a?.title || a?.label || `Điểm ${idx + 1}`, desc: a?.desc || a?.text || '' }
-    );
+      '';
+    const captions = (Array.isArray(slide.annotations || slide.callouts) ? slide.annotations || slide.callouts : [])
+      .slice(0, 3)
+      .map((a, idx) => (typeof a === 'string' ? a : a?.title || a?.label || `Điểm ${idx + 1}`));
 
     return (
-      <div className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className={titleCls}>{slide.title}</h2>
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#E0EEFF] text-[#1D4ED8] text-[11px] font-bold">
-            <Layers className="w-3 h-3" />
-            <span>{slide.badge || 'Mô phỏng Giao diện'}</span>
-          </span>
-        </div>
-
-        {/* Miniature macOS App Window Frame */}
-        <div className="rounded-2xl border border-slate-200/90 bg-white shadow-[0_8px_28px_rgba(15,23,42,0.06)] overflow-hidden">
-          <div className="px-4 py-2.5 bg-[#F8FAFC] border-b border-slate-200/70 flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2 min-w-0">
-              <div className="flex items-center gap-1.5 shrink-0">
-                <span className="w-2.5 h-2.5 rounded-full bg-rose-300" />
-                <span className="w-2.5 h-2.5 rounded-full bg-amber-300" />
-                <span className="w-2.5 h-2.5 rounded-full bg-emerald-300" />
-              </div>
-              <div className="ml-2 px-2.5 py-0.5 rounded-md bg-white border border-slate-200/70 text-[11px] font-semibold text-slate-600 truncate">
-                {screenTitle}
-              </div>
-            </div>
-            <span className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-semibold shrink-0">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-              Sẵn sàng thao tác
-            </span>
+      <div className="h-full flex flex-col gap-4 min-h-0">
+        <SlideHeadline>{title}</SlideHeadline>
+        <div className="flex-1 rounded-2xl border border-slate-200 bg-white shadow-[0_18px_40px_rgba(15,23,42,0.08)] overflow-hidden flex flex-col min-h-0">
+          <div className="px-4 py-2.5 bg-[#F8FAFC] border-b border-slate-200 flex items-center gap-2 shrink-0">
+            <span className="w-2.5 h-2.5 rounded-full bg-rose-300" />
+            <span className="w-2.5 h-2.5 rounded-full bg-amber-300" />
+            <span className="w-2.5 h-2.5 rounded-full bg-emerald-300" />
+            <span className="ml-2 text-[12px] font-semibold text-slate-600 truncate">{screenTitle}</span>
           </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-12 divide-y md:divide-y-0 md:divide-x divide-slate-100">
-            <div className="md:col-span-5 p-3.5 bg-[#FAFBFD] space-y-2">
-              <div className="flex items-center justify-between px-1">
-                <span className="text-[10.5px] font-bold uppercase tracking-wider text-slate-400">
-                  {leftTitle}
-                </span>
-                <span className="text-[10px] font-bold text-[#1D4ED8] bg-[#E0EEFF] px-1.5 rounded-full">
-                  ①
-                </span>
+          <div className="flex-1 grid grid-cols-1 @xl:grid-cols-12 min-h-0">
+            <div className="@xl:col-span-5 bg-[#F4F7FB] p-3 space-y-2">
+              <div className="text-[10px] font-bold uppercase tracking-[0.14em] text-slate-400 line-clamp-1">
+                {leftTitle}
               </div>
-              <div className="space-y-1.5">
-                {leftItems.map((item, idx) => {
-                  const isActive = idx === 0 || item.status === 'active';
-                  return (
-                    <div
-                      key={idx}
-                      className={`rounded-xl px-3 py-2 flex items-center justify-between gap-2 text-xs ${
-                        isActive
-                          ? 'bg-white border border-[#BFDBFE] shadow-2xs text-slate-900 font-semibold'
-                          : 'bg-white/60 border border-transparent text-slate-600'
-                      }`}
-                    >
-                      <div className="flex items-center gap-2 min-w-0">
-                        <span
-                          className={`w-2 h-2 rounded-full shrink-0 ${
-                            isActive
-                              ? 'bg-[#2563EB]'
-                              : item.status === 'done'
-                                ? 'bg-emerald-500'
-                                : 'bg-slate-300'
-                          }`}
-                        />
-                        <span className="truncate">{item.label}</span>
-                      </div>
-                      {item.meta && (
-                        <span className="text-[10px] text-slate-400 shrink-0">{item.meta}</span>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
+              {leftItems.map((item, idx) => (
+                <div
+                  key={idx}
+                  className={`rounded-lg px-3 py-2 text-[13px] font-semibold truncate ${
+                    item.status === 'active' || idx === 0
+                      ? 'bg-white text-[#0B1220] shadow-sm'
+                      : 'text-slate-500'
+                  }`}
+                >
+                  {item.label}
+                </div>
+              ))}
             </div>
-
-            <div className="md:col-span-7 p-4 bg-white space-y-3">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[10.5px] font-bold uppercase tracking-wider text-slate-400">
-                  {rightTitle}
-                </span>
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 text-[10px] font-semibold">
-                  ② Kết quả trọng tâm
-                </span>
+            <div className="@xl:col-span-7 p-4 flex flex-col justify-center gap-3 bg-white">
+              <div className="text-[10px] font-bold uppercase tracking-[0.14em] text-slate-400 line-clamp-1">
+                {rightTitle}
               </div>
-
-              <div className="rounded-xl bg-[#FEF9C3]/75 border border-amber-200/90 px-3.5 py-2.5 space-y-1">
-                <div className="text-[10px] font-bold uppercase tracking-wider text-amber-800">
-                  Nội dung được tô sáng & kiểm tra
-                </div>
-                <p className="text-xs font-semibold text-slate-800 leading-relaxed">
-                  {highlightedClause}
-                </p>
-              </div>
-
-              {rightNotes.length > 0 ? (
-                <div className="space-y-1.5">
-                  {rightNotes.map((n, idx) => (
-                    <div key={idx} className="flex items-center gap-2 text-[11.5px] text-slate-600">
-                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
-                      <span>{typeof n === 'string' ? n : n?.label || n?.text || ''}</span>
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <div className="flex items-center justify-between gap-3 pt-1">
-                  <div className="space-y-1.5 flex-1">
-                    <div className="h-2 w-3/4 rounded-full bg-slate-100" />
-                    <div className="h-2 w-1/2 rounded-full bg-slate-100" />
-                  </div>
-                  <span className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#2563EB] text-white text-[11px] font-semibold shrink-0">
-                    <Check className="w-3 h-3" />
-                    Xác nhận ③
-                  </span>
+              {highlighted && (
+                <div className="rounded-xl bg-[#FEF3C7] px-4 py-3 text-[15px] font-bold text-[#0B1220] leading-snug line-clamp-3">
+                  {highlighted}
                 </div>
               )}
             </div>
           </div>
         </div>
-
-        {/* 3 Numbered Callouts (①, ②, ③) */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-          {annotations.map((anno, idx) => (
-            <div
-              key={idx}
-              className="rounded-xl bg-[#F7FAFF] border border-[#E6F0FF] px-3.5 py-3 flex items-start gap-2.5"
-            >
-              <span className="text-base font-extrabold text-[#2563EB] leading-none mt-0.5 shrink-0">
-                {CIRCLED_NUMS[idx] || `${idx + 1}.`}
+        {captions.length > 0 && (
+          <div className="flex flex-wrap gap-2 shrink-0">
+            {captions.map((cap, idx) => (
+              <span key={idx} className="text-[12px] font-bold text-slate-600 line-clamp-1">
+                {String(idx + 1).padStart(2, '0')} {cap}
               </span>
-              <div className="min-w-0 space-y-0.5">
-                <div className="text-xs font-bold text-slate-900 leading-snug">{anno.title}</div>
-                {anno.desc && (
-                  <p className="text-[11.5px] text-slate-500 leading-relaxed">{anno.desc}</p>
-                )}
-              </div>
-            </div>
-          ))}
-        </div>
+            ))}
+          </div>
+        )}
       </div>
     );
   }
 
-  // 8. ROADMAP_CTA (Horizontal Milestone Timeline + Bottom 2-column Scope/Risk | Approval Banner)
   if (layout === 'roadmap_cta') {
-    const milestones = Array.isArray(slide.milestones) ? slide.milestones : [];
+    const milestones = Array.isArray(slide.milestones) ? slide.milestones.slice(0, 4) : [];
     const risks = Array.isArray(slide.risks) ? slide.risks : [];
     const inScope = Array.isArray(slide.inScope || slide.included || slide.v1Scope)
       ? slide.inScope || slide.included || slide.v1Scope
       : [];
-    const outOfScope = Array.isArray(slide.outOfScope || slide.outScope || slide.deferred)
-      ? slide.outOfScope || slide.outScope || slide.deferred
-      : [];
-    const approvalAsk =
-      slide.approvalAsk ||
-      slide.ask ||
-      slide.nextStep ||
-      slide.cta ||
-      'Phê duyệt phương án triển khai giai đoạn kế tiếp.';
-
-    const leftList = risks.length > 0 ? risks : inScope;
-    const isScopeMode = risks.length === 0 && inScope.length > 0;
-    const gridCols =
-      milestones.length >= 4
-        ? 'md:grid-cols-4'
-        : milestones.length === 2
-          ? 'md:grid-cols-2'
-          : 'md:grid-cols-3';
+    const chips = (risks.length > 0 ? risks : inScope).slice(0, 3);
+    const ask = slide.approvalAsk || slide.ask || slide.nextStep || slide.cta || slide.decisionAsk || '';
 
     return (
-      <div className="space-y-6">
-        <h2 className={titleCls}>{slide.title}</h2>
-
+      <div className="h-full flex flex-col justify-between gap-6">
+        <SlideHeadline>{title}</SlideHeadline>
         {milestones.length > 0 && (
-          <div className={`grid grid-cols-1 ${gridCols} gap-5 pt-1`}>
+          <div className="relative flex flex-col @xl:flex-row gap-5">
+            {milestones.length > 1 && (
+              <div className="hidden @xl:block absolute left-[6%] right-[6%] top-3 h-[2px] bg-slate-200" />
+            )}
             {milestones.map((ms, idx) => {
               const st = getMilestoneState(ms.status);
+              const dot =
+                st.key === 'done' ? 'bg-emerald-500' : st.key === 'doing' ? 'bg-[#2563EB]' : 'bg-slate-300';
               return (
-                <div key={idx} className="relative flex flex-col gap-2.5">
-                  <div className="relative flex items-center">
-                    {st.key === 'done' ? (
-                      <div className="w-7 h-7 rounded-full bg-emerald-500 text-white flex items-center justify-center shrink-0 z-10">
-                        <Check className="w-4 h-4 stroke-[2.5]" />
-                      </div>
-                    ) : st.key === 'doing' ? (
-                      <div className="w-7 h-7 rounded-full bg-[#E0EEFF] flex items-center justify-center shrink-0 z-10">
-                        <span className="w-3 h-3 rounded-full bg-[#2563EB] animate-pulse" />
-                      </div>
-                    ) : (
-                      <div className="w-7 h-7 rounded-full bg-slate-100 border border-slate-200 flex items-center justify-center shrink-0 z-10">
-                        <span className="w-2.5 h-2.5 rounded-full bg-slate-400" />
-                      </div>
-                    )}
-                    {idx < milestones.length - 1 && (
-                      <div className="hidden md:block flex-1 h-[2px] bg-slate-200 ml-2 -mr-5" />
-                    )}
+                <div key={idx} className="relative flex-1 min-w-0">
+                  <div className={`w-6 h-6 rounded-full ${dot} relative z-10 ring-4 ring-white`} />
+                  <div className="mt-3 text-[11px] font-bold uppercase tracking-[0.14em] text-slate-400 line-clamp-1">
+                    {st.label}
                   </div>
-
-                  <div className="space-y-1 pr-2">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="text-sm font-bold text-slate-900">{ms.phase}</span>
-                      <span
-                        className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold ${st.pill}`}
-                      >
-                        {st.label}
-                      </span>
-                    </div>
-                    {ms.time && (
-                      <div className="text-[11px] font-medium text-slate-400">{ms.time}</div>
-                    )}
-                    <p className={`text-slate-600 leading-relaxed ${fullscreen ? 'text-[13px]' : 'text-xs'}`}>
-                      {ms.goal}
-                    </p>
+                  <div className="mt-1 text-lg font-black text-[#0B1220] leading-tight line-clamp-2">
+                    {ms.time || ms.phase}
                   </div>
+                  {ms.time && ms.phase && (
+                    <div className="mt-1 text-sm font-semibold text-slate-600 line-clamp-1">{ms.phase}</div>
+                  )}
+                  {ms.goal && (
+                    <p className="mt-1 text-xs text-slate-500 leading-snug line-clamp-2">{ms.goal}</p>
+                  )}
                 </div>
               );
             })}
           </div>
         )}
-
-        {/* Bottom 2-column strip: Phạm vi / Rủi ro | Đề xuất phê duyệt */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-1">
-          <div
-            className={`rounded-2xl p-5 space-y-2.5 border ${
-              isScopeMode
-                ? 'bg-[#F4FBF7] border-emerald-200/70'
-                : 'bg-[#FFFBEB] border-amber-200/70'
-            }`}
-          >
-            <div
-              className={`inline-flex items-center gap-1.5 text-[11px] font-bold tracking-wider uppercase ${
-                isScopeMode ? 'text-emerald-700' : 'text-amber-700'
-              }`}
-            >
-              {isScopeMode ? (
-                <CheckCircle2 className="w-3.5 h-3.5" />
-              ) : (
-                <AlertTriangle className="w-3.5 h-3.5" />
-              )}
-              <span>{isScopeMode ? 'Phạm vi triển khai V1.0' : 'Phạm vi / Rủi ro cần kiểm soát'}</span>
-            </div>
-
-            {leftList.length > 0 ? (
-              <ul className="space-y-1.5">
-                {leftList.slice(0, 4).map((item, idx) => (
-                  <li key={idx} className="flex items-start gap-2 text-xs text-slate-700 leading-relaxed">
-                    <span
-                      className={`w-1.5 h-1.5 rounded-full mt-1.5 shrink-0 ${
-                        isScopeMode ? 'bg-emerald-500' : 'bg-amber-500'
-                      }`}
-                    />
-                    <span>{typeof item === 'string' ? item : item?.name || item?.title || ''}</span>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="text-xs text-slate-500">Không có rủi ro trọng yếu cản trở triển khai.</p>
-            )}
-
-            {isScopeMode && outOfScope.length > 0 && (
-              <div className="pt-1 text-[11px] text-slate-500">
-                <strong className="text-slate-600">Chuyển V1.1:</strong>{' '}
-                {outOfScope
-                  .slice(0, 2)
-                  .map((x) => (typeof x === 'string' ? x : x?.name || x?.title || ''))
-                  .join(' · ')}
-              </div>
-            )}
+        <div className="rounded-2xl bg-[#0B1220] text-white px-5 py-4 space-y-2">
+          <div className="text-lg font-black leading-snug line-clamp-3">
+            {ask || 'Việc cần quyết ngay'}
           </div>
-
-          <div className="rounded-2xl bg-[#EFF6FF] border border-[#BFDBFE] p-5 flex flex-col justify-between gap-3">
-            <div className="space-y-2">
-              <div className="inline-flex items-center gap-1.5 text-[11px] font-bold tracking-wider uppercase text-[#1D4ED8]">
-                <Sparkles className="w-3.5 h-3.5" />
-                <span>Đề xuất phê duyệt</span>
-              </div>
-              <p className={`font-bold text-slate-900 leading-relaxed ${fullscreen ? 'text-[15px]' : 'text-sm'}`}>
-                {approvalAsk}
-              </p>
+          {chips.length > 0 && (
+            <div className="flex flex-wrap gap-1.5">
+              {chips.map((item, idx) => (
+                <span key={idx} className="px-2 py-1 rounded-full bg-white/10 text-[11px] font-semibold line-clamp-1">
+                  {typeof item === 'string' ? item : item?.name || item?.title || ''}
+                </span>
+              ))}
             </div>
-
-            {(slide.owner || slide.deadline) && (
-              <div className="flex flex-wrap items-center gap-2">
-                {slide.owner && (
-                  <span className="px-2.5 py-1 rounded-full bg-white text-[#1E3A8A] text-[11px] font-semibold border border-[#BFDBFE]">
-                    {slide.owner}
-                  </span>
-                )}
-                {slide.deadline && (
-                  <span className="px-2.5 py-1 rounded-full bg-[#2563EB] text-white text-[11px] font-semibold">
-                    {slide.deadline}
-                  </span>
-                )}
-              </div>
-            )}
-          </div>
+          )}
         </div>
       </div>
     );
   }
 
-  // Fallback layout for custom slides
   const fallbackBullets = Array.isArray(slide?.bullets || slide?.points || slide?.items)
-    ? slide.bullets || slide.points || slide.items
+    ? (slide.bullets || slide.points || slide.items).slice(0, 4)
     : [];
   const hasSvg = Boolean(slide?.svgVisual && String(slide.svgVisual).includes('<svg'));
 
   return (
-    <div className="space-y-5">
-      <h2 className={titleCls}>
-        {slide?.title || presentation?.title || 'Nội dung trình bày'}
-      </h2>
-      {(slide?.subtitle || slide?.description || slide?.content) && (
-        <p className="text-sm text-slate-500 leading-relaxed max-w-2xl">
-          {slide.subtitle || slide.description || slide.content}
-        </p>
-      )}
+    <div className="h-full flex flex-col gap-6">
+      <SlideHeadline>{title}</SlideHeadline>
       {hasSvg && (
-        <div className="rounded-2xl bg-[#F8FAFF] border border-[#E2ECFF] p-4 max-h-[220px] flex items-center justify-center">
-          <SafeSvgCanvas svgString={slide.svgVisual} className="w-full h-full max-h-[190px]" />
+        <div className="w-full max-h-[180px] aspect-[16/6] overflow-hidden">
+          <SafeSvgCanvas svgString={slide.svgVisual} className="w-full h-full" />
         </div>
       )}
-      {fallbackBullets.length > 0 && (
-        <ul className="space-y-3 pt-1">
-          {fallbackBullets.map((b, idx) => (
-            <li key={idx} className="flex items-start gap-3 text-sm text-slate-700 leading-relaxed">
-              <span className="text-xs font-bold tabular-nums text-[#2563EB] mt-0.5 shrink-0">
+      <div className="grid grid-cols-1 @xl:grid-cols-2 gap-x-8 gap-y-4">
+        {fallbackBullets.map((b, idx) => {
+          const parts = pointParts(b);
+          const text = parts.title || parts.desc || (typeof b === 'string' ? b : '');
+          return (
+            <div key={idx} className="border-t border-slate-200 pt-3 flex items-start gap-3">
+              <span className="text-2xl font-black text-[#2563EB] leading-none tabular-nums">
                 {String(idx + 1).padStart(2, '0')}
               </span>
-              <span>{typeof b === 'string' ? b : b?.title || b?.text || JSON.stringify(b)}</span>
-            </li>
-          ))}
-        </ul>
-      )}
+              <span className="text-base font-semibold text-[#0B1220] leading-snug line-clamp-2">{text}</span>
+            </div>
+          );
+        })}
+      </div>
     </div>
   );
 }
 
-// ============================================================================
+function SlideThumbnail({ slide, presentation }) {
+  const frameRef = useRef(null);
+  const [scale, setScale] = useState(0.14);
+
+  useEffect(() => {
+    const el = frameRef.current;
+    if (!el) return undefined;
+    const apply = () => {
+      const width = el.clientWidth || 120;
+      setScale(Math.max(0.06, width / 960));
+    };
+    apply();
+    const observer = new ResizeObserver(apply);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  return (
+    <div ref={frameRef} className="relative w-full aspect-video overflow-hidden bg-white" aria-hidden="true">
+      <div
+        className="absolute top-0 left-0 origin-top-left pointer-events-none"
+        style={{ width: 960, height: 540, transform: `scale(${scale})` }}
+      >
+        <div className="@container w-[960px] h-[540px] overflow-hidden bg-white px-10 py-8 flex flex-col justify-center">
+          <SlideCanvasBody slide={slide} presentation={presentation} fullscreen />
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // MAIN SLIDE DECK VIEWER COMPONENT
 // ============================================================================
 
@@ -2007,13 +1667,24 @@ export default function SlideDeckViewer({
     };
   }, [isFullscreen, slides.length]);
 
+  useEffect(() => {
+    document.querySelectorAll('[data-slide-rail]').forEach((rail) => {
+      const active = rail.querySelector('[data-active="true"]');
+      if (!active) return;
+      const top = active.offsetTop;
+      const bottom = top + active.offsetHeight;
+      if (top < rail.scrollTop) rail.scrollTop = Math.max(0, top - 8);
+      else if (bottom > rail.scrollTop + rail.clientHeight) {
+        rail.scrollTop = bottom - rail.clientHeight + 8;
+      }
+    });
+  }, [currentIdx, isFullscreen]);
+
   if (!presentation || slides.length === 0) return null;
 
   const activeSlide = slides[currentIdx] || slides[0];
-  const activeLayout = normalizeLayout(activeSlide?.layout);
   const coverSlide = slides[0] || {};
   const deckTitle = presentation.title || coverSlide.title || 'Bản trình bày';
-  const deckSubtitle = presentation.subtitle || coverSlide.subtitle || presentation.summary || '';
 
   const handleDownloadHtml = () => {
     const html = buildStandaloneHtml(presentation);
@@ -2028,135 +1699,74 @@ export default function SlideDeckViewer({
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
-  const openFullscreenAt = (idx) => {
-    if (typeof idx === 'number') {
-      setCurrentIdx(Math.max(0, Math.min(slides.length - 1, idx)));
-    }
-    setIsFullscreen(true);
-  };
-
-  // COMPACT MODE (Inside narrow Chat Drawer): Sleek Editorial Deck Card
-  const renderCompactDeckCard = () => (
-    <div className="mt-2.5 rounded-xl bg-white border border-slate-200/70 overflow-hidden shadow-xs">
-      <div
-        role="button"
-        tabIndex={0}
-        onClick={() => openFullscreenAt(currentIdx)}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault();
-            openFullscreenAt(currentIdx);
-          }
-        }}
-        className="bg-gradient-to-br from-[#F4F8FF] via-[#FFFFFF] to-[#EBF3FF] p-4 cursor-pointer group transition-colors hover:from-[#EDF4FC] hover:to-[#E0EEFF]/80"
-      >
-        <div className="flex items-center justify-between gap-2 mb-3">
-          <span className="text-[10px] font-bold tracking-widest uppercase text-[#2563EB]">
-            {slides.length} SLIDES · BẢN TRÌNH BÀY
-          </span>
-          <div
-            className="inline-flex items-center rounded-lg bg-white/90 p-0.5 border border-slate-200/70 gap-0.5 shrink-0"
-            onClick={(e) => e.stopPropagation()}
-          >
-            {onSaveToProject && (
-              <button
-                type="button"
-                disabled={saving || saved}
-                onClick={onSaveToProject}
-                title={saved ? 'Đã lưu vào Ý tưởng' : 'Lưu vào Ý tưởng'}
-                aria-label={saved ? 'Đã lưu vào Ý tưởng' : 'Lưu vào Ý tưởng'}
-                className={`h-6 w-6 rounded-md flex items-center justify-center transition-colors cursor-pointer disabled:cursor-default ${
-                  saved ? 'bg-emerald-50 text-emerald-600' : 'hover:bg-[#E0EEFF] text-[#2563EB]'
-                }`}
-              >
-                {saving ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                ) : saved ? (
-                  <BookmarkCheck className="w-3.5 h-3.5" />
-                ) : (
-                  <BookmarkPlus className="w-3.5 h-3.5" />
-                )}
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={handleDownloadHtml}
-              title="Tải bản trình chiếu HTML"
-              aria-label="Tải bản trình chiếu HTML"
-              className="h-6 w-6 rounded-md flex items-center justify-center hover:bg-slate-100 text-slate-600 transition-colors cursor-pointer"
-            >
-              <Download className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => openFullscreenAt(currentIdx)}
-              title="Trình chiếu toàn màn hình"
-              aria-label="Trình chiếu toàn màn hình"
-              className="h-6 w-6 rounded-md flex items-center justify-center hover:bg-[#2563EB] text-slate-600 hover:text-white transition-colors cursor-pointer"
-            >
-              <Maximize2 className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        </div>
-
-        <div className="space-y-1">
-          <div className="text-sm font-bold text-slate-900 tracking-tight leading-snug line-clamp-2 group-hover:text-[#1D4ED8] transition-colors">
-            {deckTitle}
-          </div>
-          {deckSubtitle && (
-            <div className="text-[11.5px] text-slate-500 line-clamp-1">{deckSubtitle}</div>
-          )}
-        </div>
-      </div>
-
-      <div className="px-3 py-2 bg-white border-t border-slate-100 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1 overflow-x-auto">
-          {slides.map((sl, idx) => (
-            <button
-              key={sl.id || idx}
-              type="button"
-              onClick={() => openFullscreenAt(idx)}
-              title={`${String(idx + 1).padStart(2, '0')} · ${sl.title || sl.tag || `Slide ${idx + 1}`}`}
-              aria-label={`Mở slide ${idx + 1}`}
-              className={`h-6 min-w-7 px-1.5 rounded-md text-[10.5px] font-semibold tabular-nums transition-colors cursor-pointer ${
-                idx === currentIdx
-                  ? 'bg-[#E0EEFF] text-[#2563EB]'
-                  : 'bg-[#F7F9FC] text-slate-500 hover:bg-[#E0EEFF]/70 hover:text-[#2563EB]'
-              }`}
-            >
-              {String(idx + 1).padStart(2, '0')}
-            </button>
-          ))}
-        </div>
-        {modelUsed && (
-          <span
-            title={`Tạo bởi ${modelUsed}`}
-            className="hidden sm:inline-flex items-center gap-1 text-[10px] font-medium text-slate-400 shrink-0"
-          >
-            <Sparkles className="w-3 h-3 text-[#2563EB]" />
-            {modelUsed}
-          </span>
-        )}
-      </div>
-    </div>
-  );
-
   // KEYNOTE 16:9 WIDESCREEN CANVAS (Ideation Studio + Fullscreen Presentation Modal)
   const renderEditorialCanvas = (fullscreenMode = false) => {
     const slideNum = String(currentIdx + 1).padStart(2, '0');
     const totalNum = String(slides.length).padStart(2, '0');
     const kickerText = (activeSlide?.tag || 'TỔNG QUAN').toUpperCase();
     const progressPct = ((currentIdx + 1) / slides.length) * 100;
-    const surfaceCls = getCanvasSurfaceClass(activeLayout);
+    const railCls = fullscreenMode
+      ? 'w-[112px]'
+      : compact
+        ? 'w-[148px]'
+        : 'w-[176px] sm:w-[214px]';
 
     return (
       <div
-        className={`relative bg-white border border-slate-200/75 rounded-2xl overflow-hidden flex flex-col ${
+        className={`relative bg-white border border-slate-200/80 rounded-2xl overflow-hidden flex flex-row items-stretch min-h-0 ${
           fullscreenMode
-            ? 'w-full max-w-6xl max-h-[94vh] shadow-2xl'
-            : 'shadow-[0_4px_20px_rgba(15,23,42,0.05)]'
+            ? 'w-full max-w-[920px] mx-auto h-full max-h-[calc(100vh-1rem)] shadow-2xl'
+            : compact
+              ? 'h-[480px] shadow-xs'
+              : 'h-[640px] shadow-[0_8px_28px_rgba(15,23,42,0.06)]'
         }`}
       >
+        <aside className={`${railCls} shrink-0 bg-[#F3F3F3] flex flex-col min-h-0`}>
+          <div className={`font-semibold text-slate-500 shrink-0 ${fullscreenMode ? 'px-2 pt-2 pb-1 text-[10px]' : 'px-3 pt-3 pb-1 text-[11px]'}`}>
+            {slides.length} trang
+          </div>
+          <div
+            data-slide-rail
+            className={`relative flex-1 overflow-y-auto ${
+              fullscreenMode ? 'px-1.5 pb-2 space-y-1' : 'px-2 pb-3 space-y-2'
+            }`}
+          >
+            {slides.map((sl, idx) => {
+              const isActive = idx === currentIdx;
+              const label = sl.title || sl.tag || `Slide ${idx + 1}`;
+              return (
+                <button
+                  key={sl.id || idx}
+                  type="button"
+                  data-active={isActive ? 'true' : 'false'}
+                  onClick={() => setCurrentIdx(idx)}
+                  title={label}
+                  aria-label={`Slide ${idx + 1}: ${label}`}
+                  aria-current={isActive ? 'true' : undefined}
+                  className={`w-full flex items-start cursor-pointer ${
+                    fullscreenMode ? 'gap-1 px-0.5 py-0.5' : 'gap-1.5 px-0.5 py-0.5'
+                  }`}
+                >
+                  <span
+                    className={`text-right font-semibold tabular-nums shrink-0 ${
+                      fullscreenMode ? 'w-3.5 pt-0.5 text-[10px]' : 'w-5 pt-1 text-[11px]'
+                    } ${isActive ? 'text-[#2563EB]' : 'text-slate-500'}`}
+                  >
+                    {idx + 1}
+                  </span>
+                  <span
+                    className={`flex-1 min-w-0 bg-white overflow-hidden shadow-sm ${
+                      isActive ? 'border-2 border-[#2563EB]' : 'border border-slate-300 hover:border-slate-400'
+                    }`}
+                  >
+                    <SlideThumbnail slide={sl} presentation={presentation} />
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </aside>
+        <div className="flex-1 min-w-0 flex flex-col min-h-0">
         {/* Subtle Slide Progress Accent */}
         <div className="h-1 w-full bg-[#EDF4FF] overflow-hidden shrink-0">
           <div
@@ -2166,7 +1776,9 @@ export default function SlideDeckViewer({
         </div>
 
         {/* Ultra-Clean Top Header with Compact Grouped Icon-Only Pills */}
-        <div className="px-6 sm:px-10 pt-3.5 pb-3 bg-white/95 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
+        <div className={`bg-white/95 border-b border-slate-100 flex flex-wrap items-center justify-between ${
+          fullscreenMode ? 'px-4 pt-2.5 pb-2 gap-2' : 'px-6 sm:px-10 pt-3.5 pb-3 gap-3'
+        }`}>
           <div className="flex items-center gap-2.5 min-w-0">
             <span className="text-[11px] font-bold tracking-widest uppercase text-[#2563EB] truncate">
               {slideNum} · {kickerText}
@@ -2267,114 +1879,32 @@ export default function SlideDeckViewer({
           </div>
         </div>
 
-        {/* 16:9 Widescreen Keynote Body with Per-Layout Visual Rhythm */}
-        <div
-          className={`flex-1 overflow-y-auto px-6 sm:px-10 py-6 sm:py-8 flex flex-col justify-center transition-colors duration-300 ${surfaceCls} ${
-            fullscreenMode ? 'aspect-[16/9] max-h-[68vh]' : 'min-h-[440px]'
-          }`}
-        >
-          <SlideCanvasBody
-            slide={activeSlide}
-            presentation={presentation}
-            fullscreen={fullscreenMode}
-          />
+        <div className={`@container flex-1 min-h-0 overflow-hidden bg-white ${
+          fullscreenMode ? 'px-5 py-4' : 'px-6 py-5 @xl:px-10 @xl:py-7'
+        }`}>
+          <SlideCanvasBody slide={activeSlide} presentation={presentation} fullscreen={fullscreenMode} />
         </div>
 
-        {/* Bottom Editorial Takeaway + Slide Index Strip */}
-        <div className="px-6 sm:px-10 py-3 bg-[#F7F9FC] border-t border-slate-100 flex items-center justify-between gap-4">
-          <div className="flex-1 min-w-0">
-            {activeSlide?.callout ? (
-              <div className="inline-flex items-center gap-2 text-xs text-slate-600 leading-snug">
-                <Sparkles className="w-3.5 h-3.5 text-[#2563EB] shrink-0" />
-                <span className="truncate">{activeSlide.callout}</span>
-              </div>
-            ) : (
-              <div className="text-[11px] text-slate-400 truncate">
-                {fullscreenMode ? 'Phím ← / → chuyển trang · ESC thoát trình chiếu' : deckTitle}
-              </div>
-            )}
+        <div className="px-4 py-1.5 bg-[#F3F3F3] border-t border-[#E6E6E6] shrink-0">
+          <div className="text-[11px] text-slate-500 truncate">
+            {fullscreenMode ? '← → chuyển trang · Esc thoát' : activeSlide?.title || deckTitle}
           </div>
-
-          {!fullscreenMode && (
-            <div className="flex items-center gap-1 shrink-0">
-              {slides.map((sl, idx) => (
-                <button
-                  key={sl.id || idx}
-                  type="button"
-                  onClick={() => setCurrentIdx(idx)}
-                  title={`${String(idx + 1).padStart(2, '0')} · ${sl.title || sl.tag || `Slide ${idx + 1}`}`}
-                  aria-label={`Slide ${idx + 1}`}
-                  className={`h-7 min-w-7 px-1.5 rounded-lg text-[11px] font-semibold tabular-nums transition-colors cursor-pointer ${
-                    idx === currentIdx
-                      ? 'bg-[#2563EB] text-white'
-                      : 'bg-white text-slate-500 hover:bg-[#E0EEFF] hover:text-[#2563EB] border border-slate-200/70'
-                  }`}
-                >
-                  {String(idx + 1).padStart(2, '0')}
-                </button>
-              ))}
-            </div>
-          )}
         </div>
-
-        {/* Fullscreen Bottom Filmstrip Thumbnail Bar */}
-        {fullscreenMode && (
-          <div className="px-6 sm:px-10 py-3 bg-white border-t border-slate-100">
-            <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
-              {slides.map((sl, idx) => {
-                const isActive = idx === currentIdx;
-                return (
-                  <button
-                    key={sl.id || idx}
-                    type="button"
-                    onClick={() => setCurrentIdx(idx)}
-                    title={sl.title || sl.tag || `Slide ${idx + 1}`}
-                    aria-label={`Chuyển đến slide ${idx + 1}`}
-                    className={`text-left rounded-xl px-2.5 py-2 transition-all cursor-pointer border ${
-                      isActive
-                        ? 'bg-[#E0EEFF]/70 border-slate-200/70 ring-1 ring-[#2563EB]/30'
-                        : 'bg-[#F7F9FC] border-slate-100 hover:bg-[#F2F6FB]'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-1 mb-0.5">
-                      <span
-                        className={`text-[10px] font-bold tabular-nums ${
-                          isActive ? 'text-[#2563EB]' : 'text-slate-400'
-                        }`}
-                      >
-                        {String(idx + 1).padStart(2, '0')}
-                      </span>
-                      <span className="text-[9px] font-medium text-slate-400 truncate">
-                        {sl.tag || ''}
-                      </span>
-                    </div>
-                    <div
-                      className={`text-[11px] font-semibold truncate ${
-                        isActive ? 'text-slate-900' : 'text-slate-600'
-                      }`}
-                    >
-                      {sl.title || `Slide ${idx + 1}`}
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        )}
+        </div>
       </div>
     );
   };
 
   return (
     <>
-      {compact ? renderCompactDeckCard() : renderEditorialCanvas(false)}
+      {renderEditorialCanvas(false)}
 
       {isFullscreen && (
         <div
-          className="fixed inset-0 z-[70] bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6"
+          className="fixed inset-0 z-[70] bg-slate-950/80 flex p-2 sm:p-3"
           onClick={() => setIsFullscreen(false)}
         >
-          <div className="w-full max-w-6xl" onClick={(e) => e.stopPropagation()}>
+          <div className="w-full h-full min-h-0" onClick={(e) => e.stopPropagation()}>
             {renderEditorialCanvas(true)}
           </div>
         </div>

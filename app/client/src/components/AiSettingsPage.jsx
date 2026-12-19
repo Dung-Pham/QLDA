@@ -933,6 +933,7 @@ export default function AiSettingsPage({
                             {formatVnd(prov.usedMonthVnd)}
                           </strong>{' '}
                           / {formatVnd(prov.monthlyBudgetVnd)}
+                          {!prov.hasKey && Number(prov.usedMonthVnd) > 0 ? ' · số mẫu, chưa có khóa' : ''}
                         </span>
                         <span className="rounded-full bg-sky-50 px-2 py-0.5 text-[11px] font-medium text-sky-700">
                           {usedByCount} nhân sự đang dùng

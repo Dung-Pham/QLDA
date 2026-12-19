@@ -1,5 +1,6 @@
 import express from 'express';
 import cors from 'cors';
+import crypto from 'crypto';
 import {
   initDatabase,
   getDbMode,
@@ -21,6 +22,7 @@ import {
   generateAgentChatReply,
   shouldGeneratePresentation,
   generatePresentationDeck,
+  sanitizeChatHistory,
   testAiConnection,
   testProviderConnection,
   analyzeTrainingFile,
@@ -41,6 +43,38 @@ const app = express();
 
 app.use(cors());
 app.use(express.json({ limit: '5mb' }));
+
+const sessions = new Map();
+
+function issueSession(user) {
+  const token = crypto.randomBytes(24).toString('hex');
+  sessions.set(token, { user, at: Date.now() });
+  return token;
+}
+
+function readSession(req) {
+  const header = String(req.headers.authorization || '');
+  const token = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
+  if (!token) return null;
+  return sessions.get(token) || null;
+}
+
+app.use((req, res, next) => {
+  if (!req.path.startsWith('/api')) return next();
+  if (req.path === '/api/health' || req.path === '/api/login') return next();
+  const session = readSession(req);
+  if (!session) {
+    return res.status(401).json({ error: 'Cần đăng nhập.' });
+  }
+  req.qldaUser = session.user;
+  if (req.path.startsWith('/api/settings') && session.user.role === 'dept') {
+    return res.status(403).json({ error: 'Phòng ban không được vào cấu hình AI.' });
+  }
+  if (req.path === '/api/reset' && session.user.role !== 'manager') {
+    return res.status(403).json({ error: 'Chỉ Ban quản lý được khôi phục dữ liệu mẫu.' });
+  }
+  next();
+});
 
 const SEEDED_USERS = [
   {
@@ -659,7 +693,7 @@ app.post('/api/login', (req, res) => {
     return res.status(401).json({ ok: false, error: 'Sai email hoặc mật khẩu' });
   }
 
-  return res.json({ ok: true, user: { ...account.user } });
+  return res.json({ ok: true, token: issueSession(account.user), user: { ...account.user } });
 });
 
 // 2. Get full application state
@@ -710,7 +744,10 @@ app.post(
   '/api/intake/:id/decide',
   asyncHandler(async (req, res) => {
     const { id } = req.params;
-    const { status, cls, templateMode } = req.body || {};
+    const { status, cls, templateMode, note } = req.body || {};
+    if (req.qldaUser?.role === 'dept') {
+      return res.status(403).json({ error: 'Phòng ban không được thẩm định yêu cầu.' });
+    }
 
     const state = await loadState();
     const intake = state.intakeRequests.find(
@@ -723,6 +760,7 @@ app.post(
 
     if (status) intake.status = String(status);
     if (cls) intake.cls = String(cls);
+    if (note !== undefined) intake.note = String(note || '').trim().slice(0, 500);
 
     let createdProjectCode = null;
     if (templateMode === 'standard' || templateMode === 'quick') {
@@ -922,7 +960,7 @@ app.post(
       syncedFeatures.push(newFeature);
     }
 
-    let primaryFeature = syncedFeatures[0] || null;
+    let primaryFeature = syncedFeatures[0] || project.scope[0] || null;
     if (!primaryFeature) {
       const fCode = nextCode(
         'F',
@@ -1124,17 +1162,16 @@ app.post(
     const cleanFileText = String(fileText || '').trim();
     const cleanFileName = String(fileName || '').trim();
 
-    const effectiveMessage = [
-      cleanPrompt || `Tạo bộ slide thuyết trình 6 trang chuyên sâu cho dự án ${project.code} (${project.name}).`,
-      cleanRawIdea ? `Ý tưởng / bài toán gốc: ${cleanRawIdea.slice(0, 1400)}` : ''
-    ]
+    const slideRequestMessage =
+      cleanPrompt || `Tạo bộ slide thuyết trình chuyên sâu cho dự án ${project.code} (${project.name}).`;
+    const sourceText = [cleanFileText, cleanRawIdea ? `Ý tưởng / bài toán gốc:\n${cleanRawIdea.slice(0, 1400)}` : '']
       .filter(Boolean)
       .join('\n\n');
 
     const deck = await generatePresentationDeck({
-      message: effectiveMessage,
-      fileText: cleanFileText,
-      fileName: cleanFileName,
+      message: slideRequestMessage,
+      fileText: sourceText,
+      fileName: cleanFileName || (cleanRawIdea ? 'y-tuong.txt' : ''),
       audienceMode,
       project,
       allProjects: state.projects,
@@ -1211,6 +1248,14 @@ app.post(
     project.logs = Array.isArray(project.logs) ? project.logs : [];
 
     if (normalizedAgent === 'ba') {
+      const already = project.scope.find((feature) =>
+        /báo cáo tổng hợp & cảnh báo sla tự động/i.test(String(feature?.name || ''))
+      );
+      if (already) {
+        project.logs.unshift(
+          `[${nowStamp()}] [AI BA Bot] Đã có ${already.id}. Không tạo thêm chức năng và BRD trùng.`
+        );
+      } else {
       const fCode = nextCode(
         'F',
         project.scope.map((f) => f.id),
@@ -1239,6 +1284,7 @@ app.post(
       project.logs.unshift(
         `[${nowStamp()}] [AI BA Bot] Đã sinh tính năng ${fCode} kèm tiêu chí AC và khởi tạo bản nháp BRD ${docVer}.`
       );
+      }
     } else if (normalizedAgent === 'architect') {
       const tableIdx = project.erd.length + 1;
       const tblPrefix = project.code.toLowerCase().replace(/[^a-z0-9]/g, '_');
@@ -1310,7 +1356,8 @@ app.post(
 app.post(
   '/api/ai/chat',
   asyncHandler(async (req, res) => {
-    const { agentId, message, projectCode, fileText, fileName, autoApply, audienceMode } = req.body || {};
+    const { agentId, message, projectCode, fileText, fileName, autoApply, audienceMode, history } = req.body || {};
+    const chatHistory = sanitizeChatHistory(history);
     const cleanMsg = String(message || '').trim();
     const cleanFileText = String(fileText || '').trim();
     if (!cleanMsg && !cleanFileText) {
@@ -1328,7 +1375,7 @@ app.post(
       ? `${cleanMsg ? `${cleanMsg}\n\n` : ''}[Nội dung tệp tiến độ: ${String(fileName || 'progress.txt').trim()}]\n${cleanFileText.slice(0, 1500)}`
       : cleanMsg;
 
-    const isPresentationRequest = shouldGeneratePresentation(agentId, cleanMsg, cleanFileText);
+    const isPresentationRequest = shouldGeneratePresentation(agentId, cleanMsg, cleanFileText, chatHistory);
 
     if (isPresentationRequest) {
       const deck = await generatePresentationDeck({
@@ -1336,6 +1383,7 @@ app.post(
         fileText: cleanFileText,
         fileName: String(fileName || '').trim(),
         audienceMode,
+        history: chatHistory,
         project,
         allProjects: state.projects,
         aiConfig: state.aiConfig,
@@ -1434,6 +1482,7 @@ app.post(
     const aiResult = await generateAgentChatReply({
       agentId: agentId || 'pulse',
       message: effectivePrompt,
+      recentMessages: chatHistory,
       project,
       allProjects: state.projects,
       aiConfig: state.aiConfig,
@@ -2749,8 +2798,35 @@ app.use((err, _req, res, _next) => {
   res.status(500).json({ error: err?.message || 'Lỗi nội bộ máy chủ.' });
 });
 
+function pruneAiClones(state) {
+  let changed = false;
+  const cloneName =
+    /^(Báo cáo tổng hợp & Cảnh báo SLA tự động|Theo dõi kiểm toán & cảnh báo SLA tự động) \(F-\d+\)$/i;
+  const cloneDoc = /^BRD bổ sung \(F-\d+\)/i;
+  for (const project of state.projects || []) {
+    const scope = Array.isArray(project.scope) ? project.scope : [];
+    const nextScope = scope.filter((feature) => !cloneName.test(String(feature?.name || '').trim()));
+    if (nextScope.length !== scope.length) {
+      project.scope = nextScope;
+      changed = true;
+    }
+    const docs = Array.isArray(project.docs) ? project.docs : [];
+    const nextDocs = docs.filter((doc) => !cloneDoc.test(String(doc?.title || '').trim()));
+    if (nextDocs.length !== docs.length) {
+      project.docs = nextDocs;
+      changed = true;
+    }
+  }
+  return changed;
+}
+
 async function start() {
   const mode = await initDatabase();
+  const state = await loadState();
+  if (pruneAiClones(state)) {
+    await saveState(state);
+    console.log('[QLDA Server] Đã gỡ chức năng và BRD trùng do AI tạo lặp.');
+  }
   app.listen(PORT, () => {
     console.log(`[QLDA Server] Listening on http://localhost:${PORT}`);
     console.log(`[QLDA Server] Database mode: ${mode}`);

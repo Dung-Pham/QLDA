@@ -48,6 +48,15 @@ import ProjectCoreTabs, { calcProjectProgress } from './components/ProjectCoreTa
 import AiDailyPulse from './components/AiDailyPulse';
 import AiOfficeHub from './components/AiOfficeHub';
 import AiSettingsPage from './components/AiSettingsPage';
+import { TOKEN_STORAGE_KEY } from './api';
+import {
+  daysPastDeadline,
+  formatViDate,
+  intakeIsClarifying,
+  intakeNeedsDecision,
+  projectIsOverdue,
+  taskIsOverdue,
+} from './dates';
 
 const PROJECT_MODULES = [
   { id: 'ideation', label: '0. Ý tưởng & Trình bày AI' },
@@ -80,6 +89,7 @@ const USER_STORAGE_KEY = 'qlda_user';
 
 function loadStoredUser() {
   try {
+    if (!localStorage.getItem(TOKEN_STORAGE_KEY)) return null;
     const raw = localStorage.getItem(USER_STORAGE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw);
@@ -97,9 +107,7 @@ function getModulesForProject(project) {
 }
 
 function isIntakePending(req) {
-  if (typeof req?.pending === 'boolean') return req.pending;
-  if (req?.createdProjectCode) return false;
-  return !/chấp nhận|backlog|từ chối|đã duyệt/i.test(String(req?.status || ''));
+  return intakeNeedsDecision(req);
 }
 
 function getBadgeClass(cls) {
@@ -204,7 +212,10 @@ export default function App() {
   });
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [dashboardTab, setDashboardTab] = useState(0);
-  const [myTasksScope, setMyTasksScope] = useState('team');
+  const [myTasksScope, setMyTasksScope] = useState('mine');
+  const [showAllUrgent, setShowAllUrgent] = useState(false);
+  const [decisionDraft, setDecisionDraft] = useState(null);
+  const [decisionNote, setDecisionNote] = useState('');
   const [myTasksProject, setMyTasksProject] = useState('ALL');
   const [toast, setToast] = useState(null);
   const [reportModal, setReportModal] = useState(null);
@@ -262,7 +273,13 @@ export default function App() {
         setExpandedProject((prev) => prev || data.projects[0].code);
       }
     } catch (err) {
-      setError(err.message || 'Không thể kết nối máy chủ QLDA.');
+      const message = err.message || 'Không thể kết nối máy chủ QLDA.';
+      if (/đăng nhập|401|unauthorized/i.test(message)) {
+        localStorage.removeItem(USER_STORAGE_KEY);
+        localStorage.removeItem(TOKEN_STORAGE_KEY);
+        setCurrentUser(null);
+      }
+      setError(message);
     } finally {
       setLoading(false);
     }
@@ -280,9 +297,11 @@ export default function App() {
     try {
       const res = await login(email, password);
       if (res?.ok && res.user) {
+        if (res.token) localStorage.setItem(TOKEN_STORAGE_KEY, res.token);
         localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(res.user));
         setCurrentUser(res.user);
         setActiveView({ type: 'global', id: 'dashboard', projectCode: null, moduleId: null });
+        setDashboardTab(0);
         setCommentTarget(null);
         showToast(`Xin chào ${res.user.name}`);
       } else {
@@ -312,6 +331,7 @@ export default function App() {
 
   const handleLogout = () => {
     localStorage.removeItem(USER_STORAGE_KEY);
+    localStorage.removeItem(TOKEN_STORAGE_KEY);
     setCurrentUser(null);
     setCommentTarget(null);
     setReportModal(null);
@@ -383,13 +403,14 @@ export default function App() {
   }, [visibleProjects, role, currentUser?.name]);
 
   const myTasks = useMemo(() => {
-    if (role === 'dept') return teamTasks;
     return myTasksScope === 'mine' ? myExactTasks : teamTasks;
-  }, [role, myTasksScope, myExactTasks, teamTasks]);
+  }, [myTasksScope, myExactTasks, teamTasks]);
 
   const filteredMyTasks = useMemo(() => {
-    if (myTasksProject === 'ALL') return myTasks;
-    return myTasks.filter(({ project }) => project.code === myTasksProject);
+    const list = myTasksProject === 'ALL' ? myTasks : myTasks.filter(({ project }) => project.code === myTasksProject);
+    return [...list].sort(
+      (a, b) => daysPastDeadline(b.item?.end) - daysPastDeadline(a.item?.end)
+    );
   }, [myTasks, myTasksProject]);
 
   useEffect(() => {
@@ -542,12 +563,12 @@ export default function App() {
   );
 
   const handleToggleProjectTree = (code) => {
-    if (expandedProject === code) {
-      setExpandedProject(null);
-    } else {
-      setExpandedProject(code);
-      openProjectModule(code, 'overview');
-    }
+    setExpandedProject((prev) => (prev === code ? null : code));
+  };
+
+  const handleOpenProject = (code) => {
+    setExpandedProject(code);
+    openProjectModule(code, 'overview');
   };
 
   const handleCreateIntake = async (e) => {
@@ -579,14 +600,14 @@ export default function App() {
     }
   };
 
-  const handleDecideIntake = async (reqId, status, cls, templateMode) => {
+  const handleDecideIntake = async (reqId, status, cls, templateMode, note) => {
     if (role === 'dept') {
       showToast('Chỉ Ban quản lý hoặc Phòng Công nghệ được thẩm định yêu cầu', 'warn');
       return;
     }
     setBusyAction(true);
     try {
-      const res = await decideIntake(reqId, { status, cls, templateMode });
+      const res = await decideIntake(reqId, { status, cls, templateMode, note: note || '' });
       applyServerState(res);
       if (res.createdProjectCode) {
         showToast(`Đã duyệt ${reqId} & khởi tạo ${res.createdProjectCode}`);
@@ -616,13 +637,20 @@ export default function App() {
   };
 
   const handleSendReminder = async (project) => {
+    const webhookOn = Boolean(state.webhookConfig?.enabled && state.webhookConfig?.url);
     const res = await handlePatchByCode(
       project.code,
       {},
-      `${currentUser.name} gửi nhắc việc Zalo/Email tới ${project.deptLead} (${project.waiting}).`
+      `${currentUser.name} ghi nhắc trong nhật ký cho ${project.deptLead} (${project.waiting}).${
+        webhookOn ? ' Đã gọi webhook.' : ' Chưa gửi Zalo/Email.'
+      }`
     );
     if (res && !res.autoEscalated) {
-      showToast(`Đã gửi nhắc việc tới ${project.deptLead}`);
+      showToast(
+        webhookOn
+          ? `Đã ghi nhắc và gọi webhook cho ${project.deptLead}`
+          : `Đã ghi nhắc vào nhật ký. Chưa gửi Zalo/Email vì webhook đang tắt.`
+      );
     }
   };
 
@@ -665,14 +693,14 @@ export default function App() {
       `- **Yêu cầu chờ thẩm định:** ${pendingIntakeCount}`,
       ``,
       `## 1. Tổng hợp Trạng thái & SLA`,
-      `| Mã | Dự án | Phòng ban | Tiến độ | Trạng thái | Bóng đang ở |`,
-      `|---|---|---|---|---|---|`,
-      ...visibleProjects.map(
-        (p) =>
-          `| ${p.code} | ${p.name} | ${p.dept} | ${calcProjectProgress(p)}% | ${p.status} | ${
-            p.onHold ? 'Tạm dừng' : p.waiting
-          } |`
-      ),
+      `| Mã | Dự án | Phòng ban | Tiến độ việc | Trạng thái | Hạn | Bóng đang ở |`,
+      `|---|---|---|---|---|---|---|`,
+      ...visibleProjects.map((p) => {
+        const lateDays = projectIsOverdue(p) ? daysPastDeadline(p.deadline) : 0;
+        return `| ${p.code} | ${p.name} | ${p.dept} | ${calcProjectProgress(p)}% | ${p.status} | ${formatViDate(
+          p.deadline
+        )}${lateDays ? ` (trễ ${lateDays} ngày)` : ''} | ${p.onHold ? 'Tạm dừng' : p.waiting} |`;
+      }),
       ``,
       `## 2. Mốc bàn giao dự kiến`,
       ...visibleProjects.map(
@@ -788,36 +816,69 @@ export default function App() {
 
   const urgentActions = useMemo(() => {
     const list = [];
+    const pushOverdue = () => {
+      visibleProjects.forEach((p) => {
+        if (!projectIsOverdue(p)) return;
+        const lateDays = daysPastDeadline(p.deadline);
+        list.push({
+          id: `late-${p.code}`,
+          tag: `Trễ ${lateDays} ngày`,
+          tagCls: 'bg-rose-50 text-rose-700',
+          code: p.code,
+          title: `${p.name} — hạn ${formatViDate(p.deadline)}`,
+          cta: 'Mở dự án',
+          rank: 0,
+          onClick: () => openProjectModule(p.code, 'overview'),
+        });
+      });
+    };
     if (role === 'dept') {
       visibleProjects.forEach((p) => {
-        (p.docs || []).forEach((d, idx) => {
-          if (d.pending) {
-            list.push({
-              id: `doc-${p.code}-${idx}`,
-              tag: 'Tài liệu chờ duyệt',
-              tagCls: 'bg-amber-50 text-amber-700',
-              code: p.code,
-              title: `${d.title} (${d.ver})`,
-              cta: 'Xem & Xác nhận',
-              onClick: () => openProjectModule(p.code, 'design', 3),
-            });
-          }
-        });
         (p.scope || []).forEach((f) => {
           if (isV1Feature(f.ver) && !isUatPassed(f.uat)) {
             list.push({
               id: `uat-${p.code}-${f.id}`,
-              tag: 'Nghiệm thu V1',
+              tag: 'Việc của bạn: nghiệm thu',
               tagCls: 'bg-sky-50 text-sky-700',
               code: p.code,
               title: `${f.id}: ${f.name}`,
               cta: 'Mở Nghiệm thu',
+              rank: 1,
               onClick: () => openProjectModule(p.code, 'uat', 0),
             });
           }
         });
+        const pendingDocs = (p.docs || []).filter((d) => d.pending);
+        const extraBrds = pendingDocs.filter((d) => /^BRD bổ sung/i.test(String(d.title || '')));
+        const primaryDocs = pendingDocs.filter((d) => !/^BRD bổ sung/i.test(String(d.title || '')));
+        primaryDocs.forEach((d, idx) => {
+          list.push({
+            id: `doc-${p.code}-${idx}-${d.ver || ''}`,
+            tag: 'Tài liệu chờ duyệt',
+            tagCls: 'bg-amber-50 text-amber-700',
+            code: p.code,
+            title: `${d.title} (${d.ver})`,
+            cta: 'Xem & Xác nhận',
+            rank: 2,
+            onClick: () => openProjectModule(p.code, 'design', 3),
+          });
+        });
+        if (extraBrds.length) {
+          list.push({
+            id: `doc-extra-${p.code}`,
+            tag: 'Bản nháp trùng',
+            tagCls: 'bg-slate-100 text-slate-600',
+            code: p.code,
+            title: `${extraBrds.length} BRD bổ sung do AI tạo thêm — gom một mục, không duyệt từng bản`,
+            cta: 'Mở tài liệu',
+            rank: 4,
+            onClick: () => openProjectModule(p.code, 'design', 3),
+          });
+        }
       });
+      pushOverdue();
     } else if (role === 'manager') {
+      pushOverdue();
       visibleIntake.filter(isIntakePending).forEach((req) => {
         list.push({
           id: `intake-${req.id}`,
@@ -826,6 +887,7 @@ export default function App() {
           code: req.id,
           title: `${req.title} (${req.dept})`,
           cta: 'Thẩm định',
+          rank: 2,
           onClick: () => openGlobal('intake'),
         });
       });
@@ -839,6 +901,7 @@ export default function App() {
               code: p.code,
               title: cr.desc || cr.title || `Yêu cầu thay đổi #${idx + 1}`,
               cta: 'Xem CR',
+              rank: 3,
               onClick: () => openProjectModule(p.code, 'releases', 1),
             });
           }
@@ -854,6 +917,7 @@ export default function App() {
             code: th.projectCode,
             title: th.title,
             cta: 'Mở Phòng AI',
+            rank: 3,
             onClick: () => {
               setAiDrawerMode('warroom');
               setAiDrawerOpen(true);
@@ -861,26 +925,27 @@ export default function App() {
           });
         });
     } else if (role === 'tech') {
+      pushOverdue();
       visibleProjects.forEach((p) => {
         (p.items || []).forEach((it) => {
-          if (
-            (it.side === 'tech' || it.side === 'Công nghệ') &&
-            (it.status === 'blocked' || it.status === 'waiting')
-          ) {
-            list.push({
-              id: `tech-${p.code}-${it.id}`,
-              tag: it.status === 'blocked' ? 'Bị chặn' : 'Chờ phản hồi',
-              tagCls: it.status === 'blocked' ? 'bg-rose-50 text-rose-700' : 'bg-amber-50 text-amber-700',
-              code: p.code,
-              title: `${it.id}: ${it.title}`,
-              cta: 'Mở Gantt',
-              onClick: () => openProjectModule(p.code, 'schedule', 0),
-            });
-          }
+          const techSide = it.side === 'tech' || it.side === 'Công nghệ';
+          if (!techSide || it.status === 'done') return;
+          const late = taskIsOverdue(it);
+          if (!late && it.status !== 'blocked' && it.status !== 'waiting' && it.status !== 'review') return;
+          list.push({
+            id: `tech-${p.code}-${it.id}`,
+            tag: late ? `Trễ hạn ${it.id}` : it.status === 'blocked' ? 'Bị chặn' : it.status === 'review' ? 'Chờ review' : 'Chờ phản hồi',
+            tagCls: late || it.status === 'blocked' ? 'bg-rose-50 text-rose-700' : 'bg-amber-50 text-amber-700',
+            code: p.code,
+            title: `${it.id}: ${it.title}`,
+            cta: 'Mở đầu việc',
+            rank: late ? 1 : 2,
+            onClick: () => openProjectModule(p.code, 'schedule', 0),
+          });
         });
       });
     }
-    return list;
+    return list.sort((a, b) => (a.rank ?? 9) - (b.rank ?? 9));
   }, [role, visibleProjects, visibleIntake, state.warRoomThreads]);
 
   // ==================== LOGIN SCREEN ====================
@@ -1000,7 +1065,7 @@ export default function App() {
           <nav className="space-y-1">
             {[
               { id: 'dashboard', label: 'Dashboard Tổng quan', icon: LayoutDashboard },
-              { id: 'mytasks', label: 'Việc của tôi', icon: ClipboardList, count: myTasks.length },
+              { id: 'mytasks', label: 'Việc của tôi', icon: ClipboardList, count: myExactTasks.length },
               { id: 'intake', label: 'Tiếp nhận Yêu cầu', icon: Inbox, count: pendingIntakeCount },
               { id: 'projects', label: 'Danh sách Dự án', icon: FolderKanban, count: visibleProjects.length },
               ...(role !== 'dept'
@@ -1052,30 +1117,46 @@ export default function App() {
 
               return (
                 <div key={p.code}>
-                  <button
-                    type="button"
-                    onClick={() => handleToggleProjectTree(p.code)}
-                    className={`flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-left text-xs font-medium transition cursor-pointer ${
+                  <div
+                    className={`flex w-full items-center justify-between rounded-xl px-1.5 py-1 text-left text-xs font-medium transition ${
                       isProjectActive
                         ? 'bg-white text-slate-800 shadow-[0_1px_3px_rgba(15,23,42,0.04)]'
-                        : 'text-slate-600 hover:bg-white/70 hover:text-slate-800'
+                        : 'text-slate-600'
                     }`}
                   >
-                    <span className="flex items-center gap-1.5 min-w-0">
-                      {isOpen ? (
-                        <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[#2563EB]" />
-                      ) : (
-                        <ChevronRight className="h-3.5 w-3.5 shrink-0 text-slate-400" />
-                      )}
-                      <span className="truncate">
+                    <span className="flex items-center gap-0.5 min-w-0 flex-1">
+                      <button
+                        type="button"
+                        aria-label={isOpen ? `Thu gọn ${p.code}` : `Mở cây ${p.code}`}
+                        onClick={() => handleToggleProjectTree(p.code)}
+                        className="rounded-lg p-1 text-slate-400 hover:bg-white hover:text-slate-700 cursor-pointer"
+                      >
+                        {isOpen ? (
+                          <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[#2563EB]" />
+                        ) : (
+                          <ChevronRight className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleOpenProject(p.code)}
+                        className="min-w-0 flex-1 truncate rounded-lg px-1 py-1 text-left hover:text-slate-900 cursor-pointer"
+                      >
                         <span className="font-semibold text-[#2563EB]">{p.code}</span>{' '}
                         <span>{p.name}</span>
+                      </button>
+                    </span>
+                    <span className="ml-1.5 flex shrink-0 items-center gap-1">
+                      {projectIsOverdue(p) && (
+                        <span className="rounded-md bg-rose-50 px-1.5 py-0.5 text-[10px] font-medium text-rose-700">
+                          Trễ
+                        </span>
+                      )}
+                      <span className="rounded-md bg-sky-50 px-1.5 py-0.5 text-[10px] font-medium text-sky-700">
+                        {p.template === 'quick' ? 'Nhanh' : 'Chuẩn'}
                       </span>
                     </span>
-                    <span className="ml-1.5 shrink-0 rounded-md bg-sky-50 px-1.5 py-0.5 text-[10px] font-medium text-sky-700">
-                      {p.template === 'quick' ? 'Nhanh' : 'Chuẩn'}
-                    </span>
-                  </button>
+                  </div>
 
                   {isOpen && (
                     <div className="mt-1 ml-3.5 space-y-0.5 border-l border-slate-200/80 pl-2.5">
@@ -1118,14 +1199,14 @@ export default function App() {
             </div>
           </div>
           <div className="flex items-center gap-1 shrink-0">
-            {role !== 'dept' && (
+            {role === 'manager' && (
               <button
                 type="button"
                 disabled={busyAction}
                 onClick={handleResetDemo}
                 title="Khôi phục dữ liệu mẫu"
                 aria-label="Khôi phục dữ liệu mẫu"
-                className="h-8 w-8 rounded-lg inline-flex items-center justify-center text-slate-400 transition hover:bg-slate-100 hover:text-slate-600 cursor-pointer disabled:opacity-50"
+                className="no-print h-8 w-8 rounded-lg inline-flex items-center justify-center text-slate-400 transition hover:bg-slate-100 hover:text-slate-600 cursor-pointer disabled:opacity-50"
               >
                 <RotateCcw className="h-4 w-4" />
               </button>
@@ -1163,7 +1244,7 @@ export default function App() {
   return (
     <div className="flex h-screen w-full overflow-hidden bg-[#F7F9FC] text-[#334155]">
       {/* Desktop Sidebar */}
-      <aside className="hidden w-72 shrink-0 border-r border-slate-200/70 lg:block">
+      <aside className="no-print hidden w-72 shrink-0 border-r border-slate-200/70 lg:block">
         {renderSidebarContent()}
       </aside>
 
@@ -1185,7 +1266,7 @@ export default function App() {
       {/* Main Column */}
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
         {/* Clean Minimal Header (NO role switcher!) */}
-        <header className="flex items-center justify-between gap-3 border-b border-slate-200/70 bg-white/90 backdrop-blur-xs px-4 py-3 lg:px-6">
+        <header className="no-print flex items-center justify-between gap-3 border-b border-slate-200/70 bg-white/90 backdrop-blur-xs px-4 py-3 lg:px-6">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
@@ -1195,8 +1276,8 @@ export default function App() {
               <Menu className="h-4 w-4" />
             </button>
             <div className="flex items-center gap-2 text-sm truncate">
-              <span className="text-slate-400 truncate">{breadcrumbText.parent}</span>
-              <span className="text-slate-300">/</span>
+              <span className="hidden sm:inline text-slate-400 truncate">{breadcrumbText.parent}</span>
+              <span className="hidden sm:inline text-slate-300">/</span>
               <span className="font-semibold text-slate-800 truncate">{breadcrumbText.current}</span>
             </div>
             {activeView.type === 'project' && (
@@ -1249,14 +1330,14 @@ export default function App() {
 
             <div className="hidden sm:block h-4 w-px bg-slate-200/80 mx-0.5" />
 
-            {role !== 'dept' && (
+            {role === 'manager' && (
               <button
                 type="button"
                 disabled={busyAction}
                 onClick={handleResetDemo}
                 title="Khôi phục dữ liệu mẫu"
                 aria-label="Khôi phục dữ liệu mẫu"
-                className="h-8 w-8 rounded-lg inline-flex items-center justify-center text-slate-400 hover:bg-[#F2F6FB] hover:text-[#2563EB] transition cursor-pointer disabled:opacity-50"
+                className="no-print h-8 w-8 rounded-lg inline-flex items-center justify-center text-slate-400 hover:bg-[#F2F6FB] hover:text-[#2563EB] transition cursor-pointer disabled:opacity-50"
               >
                 <RotateCcw className="h-4 w-4" />
               </button>
@@ -1299,9 +1380,9 @@ export default function App() {
             ) : activeView.type === 'global' && activeView.id === 'dashboard' ? (
               /* ==================== GLOBAL: DASHBOARD ==================== */
               <div className="space-y-5">
-                <div className="flex items-center justify-between gap-4">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <h1 className="text-lg font-semibold tracking-tight text-slate-800 truncate">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex flex-wrap items-center gap-2 min-w-0">
+                    <h1 className="text-lg font-semibold tracking-tight text-slate-800">
                       Dashboard Tổng quan
                     </h1>
                     <span className="rounded-full bg-sky-50 px-2.5 py-0.5 text-xs font-medium text-sky-700 whitespace-nowrap">
@@ -1326,7 +1407,7 @@ export default function App() {
                 </div>
 
                 {/* Dashboard Tabs */}
-                <div className="flex items-center gap-1 border-b border-slate-200/70">
+                <div className="flex flex-wrap items-center gap-1 border-b border-slate-200/70">
                   <button
                     type="button"
                     onClick={() => setDashboardTab(0)}
@@ -1377,21 +1458,21 @@ export default function App() {
                           </div>
                         </div>
                         <div className="divide-y divide-slate-100">
-                          {urgentActions.slice(0, 5).map((act) => (
+                          {(showAllUrgent ? urgentActions : urgentActions.slice(0, 6)).map((act) => (
                             <div
                               key={act.id}
-                              className="flex flex-wrap items-center justify-between gap-2 py-2 first:pt-0 last:pb-0"
+                              className="flex flex-wrap items-start justify-between gap-2 py-2.5 first:pt-0 last:pb-0"
                             >
-                              <div className="flex items-center gap-2 min-w-0 flex-1">
+                              <div className="flex items-start gap-2 min-w-0 flex-1">
                                 <span
-                                  className={`inline-flex shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium whitespace-nowrap ${act.tagCls}`}
+                                  className={`mt-0.5 inline-flex shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium whitespace-nowrap ${act.tagCls}`}
                                 >
                                   {act.tag}
                                 </span>
-                                <span className="shrink-0 font-mono text-xs font-semibold text-sky-600 whitespace-nowrap">
+                                <span className="mt-0.5 shrink-0 font-mono text-xs font-semibold text-sky-600 whitespace-nowrap">
                                   {act.code}
                                 </span>
-                                <span className="truncate text-xs font-medium text-slate-700">
+                                <span className="min-w-0 text-xs font-medium leading-snug text-slate-800">
                                   {act.title}
                                 </span>
                               </div>
@@ -1406,32 +1487,49 @@ export default function App() {
                             </div>
                           ))}
                         </div>
+                          {urgentActions.length > 6 && (
+                            <button
+                              type="button"
+                              onClick={() => setShowAllUrgent((open) => !open)}
+                              className="mt-3 text-xs font-medium text-sky-700 hover:text-sky-800 cursor-pointer"
+                            >
+                              {showAllUrgent ? 'Thu gọn' : `Xem thêm ${urgentActions.length - 6} việc`}
+                            </button>
+                          )}
                       </div>
                     )}
 
                     {/* KPI Grid */}
                 <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+                  <div className="rounded-2xl border border-rose-100 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+                    <div className="text-xs font-medium text-slate-500">Dự án quá hạn</div>
+                    <div className="mt-1.5 text-2xl font-semibold text-rose-600">
+                      {visibleProjects.filter(projectIsOverdue).length}
+                    </div>
+                    <div className="mt-1 text-[11px] text-slate-400">So với hạn V1 hôm nay</div>
+                  </div>
                   <div className="rounded-2xl border border-slate-200/70 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
-                    <div className="text-xs font-medium text-slate-500">Dự án</div>
-                    <div className="mt-1.5 text-2xl font-semibold text-slate-800">{visibleProjects.length}</div>
+                    <div className="text-xs font-medium text-slate-500">Việc cần xử lý</div>
+                    <div className="mt-1.5 text-2xl font-semibold text-sky-700">{urgentActions.length}</div>
+                    <div className="mt-1 text-[11px] text-slate-400">Đúng vai của bạn</div>
                   </div>
                   <div className="rounded-2xl border border-slate-200/70 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
                     <div className="text-xs font-medium text-slate-500">Yêu cầu chờ duyệt</div>
-                    <div className="mt-1.5 text-2xl font-semibold text-sky-600">{pendingIntakeCount}</div>
+                    <div className="mt-1.5 text-2xl font-semibold text-amber-600">{pendingIntakeCount}</div>
+                    <div className="mt-1 text-[11px] text-slate-400">Không tính bản đang hỏi lại</div>
                   </div>
                   <div className="rounded-2xl border border-slate-200/70 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
-                    <div className="text-xs font-medium text-slate-500">Đầu việc chờ / chặn</div>
-                    <div className="mt-1.5 text-2xl font-semibold text-amber-600">{totalWaitingTasks}</div>
-                  </div>
-                  <div className="rounded-2xl border border-slate-200/70 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
-                    <div className="text-xs font-medium text-slate-500">Tiến độ trung bình</div>
-                    <div className="mt-1.5 text-2xl font-semibold text-emerald-600">{avgProgress}%</div>
+                    <div className="text-xs font-medium text-slate-500">Tiến độ việc đã xong</div>
+                    <div className={`mt-1.5 text-2xl font-semibold ${visibleProjects.some(projectIsOverdue) ? 'text-amber-600' : 'text-emerald-600'}`}>
+                      {avgProgress}%
+                    </div>
                     <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
                       <div
-                        className="h-full rounded-full bg-emerald-400 transition-all"
+                        className={`h-full rounded-full transition-all ${visibleProjects.some(projectIsOverdue) ? 'bg-amber-400' : 'bg-emerald-400'}`}
                         style={{ width: `${avgProgress}%` }}
                       />
                     </div>
+                    <div className="mt-1 text-[11px] text-slate-400">Việc đang chờ không tính là xong</div>
                   </div>
                 </div>
 
@@ -1440,7 +1538,7 @@ export default function App() {
                   <div className="flex items-center justify-between gap-2 border-b border-slate-100 px-5 py-3.5">
                     <div className="flex items-center text-sm font-semibold text-slate-800">
                       <span>Trạng thái & SLA Dự án</span>
-                      <InfoTip text="Cảnh báo bóng đang ở bên Công nghệ hay Phòng ban và cho phép gửi nhắc việc trực tiếp." />
+                      <InfoTip text="Hạn màu đỏ là đã quá ngày. Nút Ghi nhắc chỉ lưu nhật ký, không gửi Zalo hay email khi webhook đang tắt." />
                     </div>
                   </div>
                   <div className="overflow-x-auto">
@@ -1456,17 +1554,21 @@ export default function App() {
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
-                        {visibleProjects.map((p) => {
+                        {[...visibleProjects]
+                          .sort((a, b) => daysPastDeadline(b.deadline) - daysPastDeadline(a.deadline))
+                          .map((p) => {
                           const prog = calcProjectProgress(p);
+                          const lateDays = projectIsOverdue(p) ? daysPastDeadline(p.deadline) : 0;
                           return (
-                            <tr key={p.code} className="transition hover:bg-[#F7FAFE]">
+                            <tr key={p.code} className={`transition hover:bg-[#F7FAFE] ${lateDays ? 'bg-rose-50/40' : ''}`}>
                               <td className="px-3 py-3 font-semibold text-sky-600 whitespace-nowrap">
                                 {p.code}
                               </td>
                               <td className="px-3 py-3">
                                 <div className="font-medium text-slate-800 leading-snug">{p.name}</div>
-                                <div className="mt-0.5 text-[11px] text-slate-400">
-                                  Hạn V1: {p.deadline} • {normalizeName(p.techLead)} & {normalizeName(p.deptLead)}
+                                <div className={`mt-0.5 text-[11px] ${lateDays ? 'font-medium text-rose-600' : 'text-slate-400'}`}>
+                                  Hạn V1: {formatViDate(p.deadline)}
+                                  {lateDays ? ` · trễ ${lateDays} ngày` : ''} • {normalizeName(p.techLead)} & {normalizeName(p.deptLead)}
                                 </div>
                               </td>
                               <td className="px-3 py-3 text-xs text-slate-600 whitespace-nowrap">
@@ -1479,7 +1581,7 @@ export default function App() {
                                 <div className="flex items-center gap-1.5">
                                   <div className="h-1.5 w-12 overflow-hidden rounded-full bg-slate-100">
                                     <div
-                                      className="h-full rounded-full bg-sky-500"
+                                      className={`h-full rounded-full ${lateDays ? 'bg-rose-400' : 'bg-sky-500'}`}
                                       style={{ width: `${prog}%` }}
                                     />
                                   </div>
@@ -1503,7 +1605,7 @@ export default function App() {
                                     className="inline-flex items-center gap-1 rounded-xl border border-slate-200/70 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-600 transition hover:bg-slate-50 hover:text-slate-900 cursor-pointer"
                                   >
                                     <Bell className="h-3.5 w-3.5" />
-                                    Nhắc việc
+                                    Ghi nhắc
                                   </button>
                                   <button
                                     type="button"
@@ -1535,12 +1637,11 @@ export default function App() {
                     <span className="rounded-full bg-sky-50 px-2.5 py-0.5 text-xs font-medium text-sky-700">
                       {filteredMyTasks.length} đầu việc
                     </span>
-                    <InfoTip text="Tổng hợp đầu việc liên quan đến tài khoản của bạn trên mọi dự án. Có thể cập nhật trạng thái trực tiếp." />
+                    <InfoTip text="Mặc định chỉ hiện việc ghi đúng tên bạn. Việc nhóm là danh sách người khác, không phải việc của tài khoản này." />
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
-                    {role !== 'dept' && (
-                      <div className="inline-flex rounded-xl bg-slate-100 p-0.5 text-xs">
+                    <div className="inline-flex rounded-xl bg-slate-100 p-0.5 text-xs">
                         <button
                           type="button"
                           onClick={() => setMyTasksScope('mine')}
@@ -1561,10 +1662,9 @@ export default function App() {
                               : 'text-slate-500 hover:text-slate-800'
                           }`}
                         >
-                          Toàn nhóm ({teamTasks.length})
+                          {role === 'dept' ? 'Việc phòng' : 'Toàn nhóm'} ({teamTasks.length})
                         </button>
                       </div>
-                    )}
 
                     <select
                       value={myTasksProject}
@@ -1584,8 +1684,28 @@ export default function App() {
                 <div className="overflow-hidden rounded-2xl border border-slate-200/70 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
                   {filteredMyTasks.length === 0 ? (
                     <div className="p-12 text-center">
-                      <CheckCircle2 className="mx-auto h-8 w-8 text-emerald-400" />
-                      <p className="mt-2 text-sm text-slate-500">Không còn đầu việc tồn đọng trong bộ lọc hiện tại.</p>
+                      <ClipboardList className="mx-auto h-8 w-8 text-slate-300" />
+                      {myTasksScope === 'mine' ? (
+                        <>
+                          <p className="mt-2 text-sm text-slate-600">
+                            Chưa có đầu việc nào ghi tên {currentUser.name}.
+                          </p>
+                          <p className="mt-1 text-xs text-slate-400">
+                            Tài khoản đăng nhập và người được giao trên dự án đang là hai danh sách khác nhau.
+                          </p>
+                          {teamTasks.length > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => setMyTasksScope('team')}
+                              className="mt-4 rounded-xl bg-sky-50 px-3 py-2 text-xs font-medium text-sky-700 hover:bg-sky-100 cursor-pointer"
+                            >
+                              Xem {teamTasks.length} việc đang giao cho người khác
+                            </button>
+                          )}
+                        </>
+                      ) : (
+                        <p className="mt-2 text-sm text-slate-500">Không còn đầu việc trong bộ lọc này.</p>
+                      )}
                     </div>
                   ) : (
                     <div className="overflow-x-auto">
@@ -1604,8 +1724,9 @@ export default function App() {
                           {filteredMyTasks.map(({ project, item, idx }) => {
                             const isUatJump =
                               role === 'dept' || /uat|nghiệm thu/i.test(String(item.title || ''));
+                            const lateDays = taskIsOverdue(item) ? daysPastDeadline(item.end) : 0;
                             return (
-                              <tr key={`${project.code}-${item.id}`} className="transition hover:bg-[#F7FAFE]">
+                              <tr key={`${project.code}-${item.id}`} className={`transition hover:bg-[#F7FAFE] ${lateDays ? 'bg-rose-50/40' : ''}`}>
                                 <td className="px-3.5 py-3.5 whitespace-nowrap">
                                   <div className="font-semibold text-sky-600">{project.code}</div>
                                   <div className="text-[11px] text-slate-400">{project.dept}</div>
@@ -1622,13 +1743,14 @@ export default function App() {
                                   {normalizeName(item.assignee)}
                                 </td>
                                 <td className="px-3.5 py-3.5 text-xs text-slate-600 whitespace-nowrap">
-                                  <div className="inline-flex items-center gap-1 font-medium text-slate-700 tabular-nums">
-                                    <Calendar className="h-3.5 w-3.5 text-slate-400" />
-                                    {item.end || project.deadline || '—'}
+                                  <div className={`inline-flex items-center gap-1 font-medium tabular-nums ${lateDays ? 'text-rose-700' : 'text-slate-700'}`}>
+                                    <Calendar className={`h-3.5 w-3.5 ${lateDays ? 'text-rose-400' : 'text-slate-400'}`} />
+                                    {formatViDate(item.end || project.deadline)}
+                                    {lateDays ? ` · trễ ${lateDays} ngày` : ''}
                                   </div>
                                   {item.start && (
                                     <div className="text-[11px] text-slate-400 tabular-nums">
-                                      Từ {item.start}
+                                      Từ {formatViDate(item.start)}
                                     </div>
                                   )}
                                 </td>
@@ -1719,6 +1841,9 @@ export default function App() {
                                 <div className="mt-0.5 text-xs text-slate-400">
                                   {r.problem} • {r.owner}
                                 </div>
+                                {r.note && (
+                                  <div className="mt-1 text-xs text-amber-700">Ghi chú: {r.note}</div>
+                                )}
                               </td>
                               <td className="w-36 px-4 py-3.5 whitespace-nowrap text-slate-600">{r.dept}</td>
                               <td className="w-28 px-4 py-3.5 whitespace-nowrap">
@@ -1743,19 +1868,20 @@ export default function App() {
                                 </span>
                               </td>
                               <td className="w-72 px-4 py-3.5 text-right whitespace-nowrap">
-                                {pending ? (
+                                {pending || intakeIsClarifying(r) ? (
                                   role === 'dept' ? (
                                     <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-3 py-1 text-xs text-slate-500">
-                                      <Lock className="h-3 w-3" /> Chờ thẩm định
+                                      <Lock className="h-3 w-3" /> {intakeIsClarifying(r) ? 'Đang được hỏi lại' : 'Chờ thẩm định'}
                                     </span>
                                   ) : (
-                                    <div className="inline-flex items-center gap-1.5">
+                                    <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
                                       <button
                                         type="button"
                                         disabled={busyAction}
-                                        onClick={() =>
-                                          handleDecideIntake(r.id, 'Chấp nhận → Dự án Chuẩn', 'ok', 'standard')
-                                        }
+                                        onClick={() => {
+                                          if (!window.confirm(`Tạo dự án Chuẩn từ ${r.id}?`)) return;
+                                          handleDecideIntake(r.id, 'Chấp nhận → Dự án Chuẩn', 'ok', 'standard');
+                                        }}
                                         className="rounded-xl bg-emerald-50 px-2.5 py-1.5 text-xs font-medium text-emerald-700 hover:bg-emerald-100 transition cursor-pointer"
                                       >
                                         Duyệt (Chuẩn)
@@ -1763,9 +1889,10 @@ export default function App() {
                                       <button
                                         type="button"
                                         disabled={busyAction}
-                                        onClick={() =>
-                                          handleDecideIntake(r.id, 'Chấp nhận → Dự án Nhanh', 'info', 'quick')
-                                        }
+                                        onClick={() => {
+                                          if (!window.confirm(`Tạo dự án Nhanh từ ${r.id}?`)) return;
+                                          handleDecideIntake(r.id, 'Chấp nhận → Dự án Nhanh', 'info', 'quick');
+                                        }}
                                         className="rounded-xl bg-sky-50 px-2.5 py-1.5 text-xs font-medium text-sky-700 hover:bg-sky-100 transition cursor-pointer"
                                       >
                                         Duyệt (Nhanh)
@@ -1773,19 +1900,21 @@ export default function App() {
                                       <button
                                         type="button"
                                         disabled={busyAction}
-                                        onClick={() =>
-                                          handleDecideIntake(r.id, 'Đưa vào Backlog', 'gray', null)
-                                        }
+                                        onClick={() => {
+                                          setDecisionNote(r.note || '');
+                                          setDecisionDraft({ id: r.id, mode: 'clarify', title: r.title });
+                                        }}
                                         className="rounded-xl border border-slate-200/70 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50 transition cursor-pointer"
                                       >
-                                        Backlog
+                                        Hỏi lại
                                       </button>
                                       <button
                                         type="button"
                                         disabled={busyAction}
-                                        onClick={() =>
-                                          handleDecideIntake(r.id, 'Từ chối / Giải pháp khác', 'b-red', null)
-                                        }
+                                        onClick={() => {
+                                          setDecisionNote('');
+                                          setDecisionDraft({ id: r.id, mode: 'reject', title: r.title });
+                                        }}
                                         className="rounded-xl bg-rose-50 px-2.5 py-1.5 text-xs font-medium text-rose-700 hover:bg-rose-100 transition cursor-pointer"
                                       >
                                         Từ chối
@@ -2060,6 +2189,57 @@ export default function App() {
               >
                 <Plus className="h-3.5 w-3.5" />
                 Gửi yêu cầu
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {decisionDraft && (
+        <div className="no-print fixed inset-0 z-50 flex items-center justify-center bg-slate-900/20 p-4">
+          <form
+            className="w-full max-w-md rounded-2xl border border-slate-200/70 bg-white p-5 shadow-xl"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const note = decisionNote.trim();
+              if (!note) {
+                showToast('Cần ghi lý do trước khi gửi', 'warn');
+                return;
+              }
+              const mode = decisionDraft.mode;
+              const next =
+                mode === 'reject'
+                  ? ['Từ chối / Giải pháp khác', 'b-red']
+                  : ['Đang làm rõ phạm vi', 'warn'];
+              handleDecideIntake(decisionDraft.id, next[0], next[1], null, note);
+              setDecisionDraft(null);
+              setDecisionNote('');
+            }}
+          >
+            <h3 className="text-sm font-semibold text-slate-800">
+              {decisionDraft.mode === 'reject' ? 'Từ chối yêu cầu' : 'Hỏi lại phòng ban'}
+            </h3>
+            <p className="mt-1 text-xs text-slate-500">{decisionDraft.title}</p>
+            <textarea
+              value={decisionNote}
+              onChange={(e) => setDecisionNote(e.target.value)}
+              rows={4}
+              placeholder={decisionDraft.mode === 'reject' ? 'Lý do từ chối...' : 'Câu cần phòng ban làm rõ...'}
+              className="mt-3 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm text-slate-700 focus:border-sky-300 focus:outline-none"
+            />
+            <div className="mt-3 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setDecisionDraft(null)}
+                className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-medium text-slate-600 cursor-pointer"
+              >
+                Hủy
+              </button>
+              <button
+                type="submit"
+                className="rounded-xl bg-sky-500 px-3 py-2 text-xs font-medium text-white cursor-pointer"
+              >
+                Lưu
               </button>
             </div>
           </form>

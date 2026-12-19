@@ -1,9 +1,20 @@
 const API_BASE = '/api';
+export const TOKEN_STORAGE_KEY = 'qlda_token';
+
+function authHeaders() {
+  try {
+    const token = localStorage.getItem(TOKEN_STORAGE_KEY);
+    return token ? { Authorization: `Bearer ${token}` } : {};
+  } catch {
+    return {};
+  }
+}
 
 async function request(path, options = {}) {
   const res = await fetch(`${API_BASE}${path}`, {
     headers: {
       'Content-Type': 'application/json',
+      ...authHeaders(),
       ...(options.headers || {}),
     },
     ...options,
@@ -75,10 +86,10 @@ export function resetDemo() {
   });
 }
 
-export function chatWithAi({ agentId, message, projectCode, fileText, fileName, autoApply }) {
+export function chatWithAi({ agentId, message, projectCode, fileText, fileName, autoApply, history }) {
   return request('/ai/chat', {
     method: 'POST',
-    body: JSON.stringify({ agentId, message, projectCode, fileText, fileName, autoApply }),
+    body: JSON.stringify({ agentId, message, projectCode, fileText, fileName, autoApply, history }),
   });
 }
 
